@@ -234,11 +234,10 @@ function applyStuckRule(app: Application): boolean {
   const stuck = ALWAYS_STUCK_SET.has(active) || (app.daysInStatus !== null && app.daysInStatus >= STUCK_AFTER_DAYS);
   if (!stuck) return false;
 
+  // The reason is exactly the agreed wording. When the days are unknown, the
+  // reports show "days unknown" in their own column, not in the reason.
   const wording = STATUS_WORDING[active];
-  let reason = wording.reason(app.daysInStatus);
-  const unknown = formatDays(null);
-  if (app.daysInStatus === null && !reason.includes(unknown)) reason = `${reason} (${unknown})`;
-  app.reason = reason;
+  app.reason = wording.reason(app.daysInStatus);
   app.nextAction = wording.nextAction;
   return true;
 }

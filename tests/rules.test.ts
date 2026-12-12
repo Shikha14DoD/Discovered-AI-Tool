@@ -35,9 +35,9 @@ function one(spec: RowSpec, asOf = AS_OF): { app: Application; analysis: Analysi
 function expectStuckWording(app: Application): void {
   const status = app.status as ActiveStatus;
   expect(app.outcome).toBe('stuck');
-  // The reason starts from the agreed wording (an implementation may add to it,
-  // for example "days unknown", but must not replace it).
-  expect(app.reason).toContain(STATUS_WORDING[status].reason(app.daysInStatus));
+  // The reason is exactly the agreed wording. Unknown days are shown in the
+  // reports' "Days in status" column, not added to the reason.
+  expect(app.reason).toBe(STATUS_WORDING[status].reason(app.daysInStatus));
   expect(app.nextAction).toBe(STATUS_WORDING[status].nextAction);
 }
 
