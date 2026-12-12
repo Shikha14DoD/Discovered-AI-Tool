@@ -61,15 +61,18 @@ A row is evaluated as normal. It is **also** sent to the office manager's Please
 
 Closed applications are not checked for data problems, because no action is needed on them.
 
+**Accepted date formats** (decided after the first build, for robustness): any date that can be read only one way is accepted. This includes `2026-11-10`, `2026/11/10`, `12 Nov 2026`, `12th November 2026`, `Nov 12, 2026` and `11/12/2026` (read month first), with or without a time after it. Anything else is treated as unreadable and goes to Please check.
+
 ## Output
 
 **Office manager report**
 - Every Please check row, including rows with no hiring manager.
 - Warnings about the file.
 - The row count.
+- The number of stuck candidates for each hiring manager, and the list of identical duplicate rows (added after the first build).
 
 **Hiring managers**
-- One manager report per hiring manager, listing their stuck candidates and their Please check candidates. The longest wait is listed first.
+- One manager report per hiring manager, listing their stuck candidates and their Please check candidates. The longest wait is listed first. The reason uses the agreed wording exactly; unknown days are shown as "days unknown" in the days column.
 - One email draft (`.eml`) per hiring manager. It opens as an unsent message in Outlook and Apple Mail.
 - The email text is also shown in the tool with a Copy button.
 - All files are saved together with one Download all button.
