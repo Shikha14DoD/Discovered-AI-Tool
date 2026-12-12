@@ -1,0 +1,17 @@
+Status,  email ,Notes,CANDIDATE NAME,Hiring  Manager,Status Date,Job Title,Assessment Score
+Interview Scheduled,ana@example.com,"Called, no answer",Ana Ruiz,Dana Wu,11/20/2026,Plumber,80
+NEW  CANDIDATE,ben@example.com,"Line one
+Line two",Ben Ode,DANA WU ,2026-11-23,Plumber,
+
+Assessment Completed,cara@example.com,,Cara Öz,Mike Torres,25/11/2026,Electrician,90
+offer sent,dev@example.com,,"Dev ""DJ"" Patel",Mike Torres,TBD,Electrician,70
+On hold,eve@example.com,,Eve Lam,Mike Torres,2026-11-01,Plumber,
+Rejected,fay@example.com,,Fay Lo,Zoe Park,2026-11-01,Plumber,
+interview scheduled,ANA@example.com,"called, no answer",ana ruiz,dana  wu,11/20/2026,plumber,80
+Send Assessment,gus@example.com,,Gus Moe,,2026-12-05,Plumber,
+Interview Requested,,,Hal Ito,Dana Wu,2026-11-29,Electrician,
+Send Assessment,ivy@example.com,,Ivy Chu,Mike Torres,2026-11-10,Electrician,
+Offer Sent,ivy@example.com,,Ivy Chu,Mike Torres,2026-11-28,electrician,88
+,,,,,,,
+Hired,jo@example.com,,Jo Day,,2026-11-01,Plumber,
+,kim@example.com,,Kim Ng,Dana Wu,2026-11-01,Plumber,
