@@ -1,0 +1,121 @@
+# Stuck candidates: weekly check
+
+This tool reads the weekly applicant export from Discovered and lists, for each hiring manager, the candidates who are stuck. It prepares a report and an email draft for each hiring manager, and a report for the office manager listing the rows that need checking.
+
+The tool is a single web page. It runs in the web browser on your own computer. Nothing is installed, and the data never leaves the computer.
+
+## Part 1: For the office manager
+
+### Opening the tool
+
+Save the file `index.html` that you received to a folder on your computer, for example your Documents folder. Double-click it. It opens in your web browser (Edge or Chrome). You do not need an internet connection.
+
+### Each Monday
+
+1. Export the applicants from Discovered as an Excel file (`.xlsx` or `.xls`) or a CSV file (`.csv`).
+2. Open the tool and click **Choose file**. Select the export.
+3. Check the date under **Count days to**. It shows today's date. Change it only to repeat an earlier week's check.
+4. Read the summary and any warnings.
+5. Click **Download all**. A compressed folder named, for example, `stuck-candidates-2026-11-30.zip` is saved to your Downloads folder.
+6. Open the folder. For each hiring manager, open the email draft (`.eml`), add the hiring manager's email address, and send it. Alternatively, use the **Copy email text** button on the screen and paste the text into a new email.
+7. Open `Office manager.html` and follow up the rows in the Please check list.
+
+### What each file means
+
+| File | What it contains |
+|---|---|
+| `<Hiring manager>.html` | The hiring manager's stuck candidates, with the reason, the number of days in the current status and a suggested next action, followed by any candidates whose records need checking. |
+| `<Hiring manager>.eml` | The same content as an unsent email. It opens in Outlook or Apple Mail. The To line is empty; please add the hiring manager's address. |
+| `Office manager.html` | Warnings about the file, the row count, and the Please check list. |
+
+A hiring manager whose candidates need no action still receives a report and an email draft that say so, so that they know the check took place.
+
+### What the row count means
+
+Every row in the file is counted exactly once, and the counts add up to the number of rows in the file.
+
+| Outcome | Meaning |
+|---|---|
+| Stuck | The candidate meets one of the rules below. |
+| Please check (not stuck) | The candidate is not stuck, but the record has a data problem. |
+| Not yet stuck | Active, with no data problems, and not waiting long enough to be stuck. |
+| Closed | Rejected, Hired or Withdrawn. No action is needed, so these rows are not checked. |
+| Identical duplicate | Repeats an earlier row exactly, so the candidate is counted once. |
+
+### When a candidate is stuck
+
+| Status | Stuck when |
+|---|---|
+| Assessment Completed, Interview Requested | Always, however long ago the status was set. |
+| New candidate, Send Assessment, Interview Scheduled, Offer Sent | 8 or more calendar days in the status. Exactly 7 days is not stuck. |
+| Rejected, Hired, Withdrawn | Never. |
+| Any other or blank status | Cannot be judged, so the row goes to Please check. |
+
+Days are counted from the Status Date to the date under **Count days to**.
+
+### What Please check means
+
+A row is listed under Please check when any of the following applies. The row is still assessed as normal, so a stuck candidate with a data problem stays on the hiring manager's list as well.
+
+- The name, email, job title, hiring manager or status date is missing.
+- The status date cannot be read, is after the date counted to, or is a real date only when read day first (for example 25/11/2026).
+- The status is not recognised.
+- The assessment score is missing at a stage where one is expected (Assessment Completed or later).
+- The same email and job title appear on another row with different details.
+
+Rows with no hiring manager appear only in your Please check list, so please follow them up or pass them on.
+
+### Assumptions (to be reviewed with the customer)
+
+1. The export contains every active application, not only last week's applicants.
+2. Status Date is the date the candidate entered their current status.
+3. Assessment Completed and Interview Requested are flagged at any age.
+4. Dates with slashes are written month first (US), for example 11/12/2026 is 12 November 2026. Dates stored as Excel dates are never ambiguous.
+5. The email address identifies a candidate. The same email with a different job is a separate application.
+6. Rows without a hiring manager go to the office manager.
+7. The status describes the last step recorded, not necessarily what happened. The wording reports what the export shows.
+8. Only the Status column is essential. If another column is missing, its values are treated as blank, and the tool says so.
+
+### Warnings
+
+| Warning | What to do |
+|---|---|
+| The file has a header row but no applicant rows. | Export the applicants again. |
+| Some expected columns are missing. | Check the export settings in Discovered. Missing values are treated as blank. |
+| The file has columns the tool does not use. | No action is needed. They do not affect the results. |
+| The newest status date is more than 7 days old. | Check that the file is this week's export and that the date to count to is correct. |
+| No status date is more than 7 days old. | The export may contain only recent applicants. Candidates who have waited longer may be missing. |
+
+If the file is empty, is not a CSV or Excel file, or has no Status column, the tool shows a message and produces no files.
+
+## Part 2: For developers and reviewers
+
+Requirements: Node.js 22 or later.
+
+```
+npm install        # install dependencies
+npm test           # run the tests (Vitest)
+npm run typecheck  # check types
+npm run build      # build the tool
+```
+
+The build produces one self-contained file, `dist/index.html`, with every script and style inlined. Copy that file to the office manager's computer; it works when opened from disk and makes no network requests.
+
+The agreed business rules are in `docs/definition-of-done.md`.
+
+### Project layout
+
+| Path | Purpose |
+|---|---|
+| `src/core/index.ts` | Public interface used by the screen and the tests. |
+| `src/core/types.ts` | Shared types and constants (statuses, columns, outcomes). |
+| `src/core/wording.ts` | Agreed reason and next-action wording. |
+| `src/core/read.ts` | Reading CSV (own RFC 4180 parser) and Excel (SheetJS) into a table of text. |
+| `src/core/dates.ts` | Reading Status Date cells and counting calendar days in UTC. |
+| `src/core/rules.ts` | Column matching, duplicates, data problems, stuck rules, manager grouping and warnings. |
+| `src/core/render.ts` | Manager report, office manager report, email text and `.eml` drafts. |
+| `src/core/download.ts` | Output file names and the zip archive (JSZip). |
+| `src/core/errors.ts`, `src/core/text.ts` | The `ExportError` class and small text helpers (including HTML escaping). |
+| `src/ui/App.tsx`, `src/ui/App.css` | The screen (React). |
+| `tests/` | Automated tests and fixtures. |
+| `data/` | The sample export supplied with the exercise. |
