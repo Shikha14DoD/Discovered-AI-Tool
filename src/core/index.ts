@@ -1,6 +1,5 @@
 // Public interface of the rules. The screen and the tests use only these
-// exports. Each function is a stub until the development agent implements
-// it; implementations may live in other files in src/core, but these
+// exports. The implementations live in other files in src/core; these
 // signatures and their documented behaviour must not change without
 // agreement.
 
@@ -13,24 +12,16 @@ import type {
   RawTable,
 } from './types';
 
+import * as dates from './dates';
+import * as download from './download';
+import * as read from './read';
+import * as render from './render';
+import * as rules from './rules';
+
 export * from './types';
 export { STATUS_WORDING, formatDays } from './wording';
-
-/**
- * The file cannot be processed at all: it is empty, it is not a CSV or
- * Excel file, or it has no Status column. The message is shown to the
- * office manager as written.
- */
-export class ExportError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ExportError';
-  }
-}
-
-function notImplemented(name: string): never {
-  throw new Error(`${name} is not implemented yet.`);
-}
+/** Thrown when the file cannot be processed at all; see errors.ts. */
+export { ExportError } from './errors';
 
 /**
  * Reads CSV text into a table.
@@ -43,8 +34,7 @@ function notImplemented(name: string): never {
  * - Throws ExportError when the text is empty or contains only blank lines.
  */
 export function readCsv(text: string): RawTable {
-  void text;
-  return notImplemented('readCsv');
+  return read.readCsv(text);
 }
 
 /**
@@ -56,8 +46,7 @@ export function readCsv(text: string): RawTable {
  * 85.0). Throws ExportError when the workbook has no header row.
  */
 export function readWorkbook(data: ArrayBuffer | Uint8Array): RawTable {
-  void data;
-  return notImplemented('readWorkbook');
+  return read.readWorkbook(data);
 }
 
 /**
@@ -65,9 +54,7 @@ export function readWorkbook(data: ArrayBuffer | Uint8Array): RawTable {
  * Throws ExportError for any other file type or for an empty file.
  */
 export function readExport(fileName: string, data: ArrayBuffer | Uint8Array): RawTable {
-  void fileName;
-  void data;
-  return notImplemented('readExport');
+  return read.readExport(fileName, data);
 }
 
 /**
@@ -80,8 +67,7 @@ export function readExport(fileName: string, data: ArrayBuffer | Uint8Array): Ra
  * are ignored.
  */
 export function parseStatusDate(text: string): DateParseResult {
-  void text;
-  return notImplemented('parseStatusDate');
+  return dates.parseStatusDate(text);
 }
 
 /**
@@ -89,8 +75,7 @@ export function parseStatusDate(text: string): DateParseResult {
  * spaces. Returns null for a blank or unrecognised status.
  */
 export function normaliseStatus(text: string): KnownStatus | null {
-  void text;
-  return notImplemented('normaliseStatus');
+  return rules.normaliseStatus(text);
 }
 
 /**
@@ -101,16 +86,12 @@ export function normaliseStatus(text: string): KnownStatus | null {
  * text. Throws ExportError when there is no Status column.
  */
 export function analyse(table: RawTable, asOf: string): Analysis {
-  void table;
-  void asOf;
-  return notImplemented('analyse');
+  return rules.analyse(table, asOf);
 }
 
 /** The manager report as a complete, self-contained HTML document. */
 export function renderManagerReportHtml(report: ManagerReport, analysis: Analysis): string {
-  void report;
-  void analysis;
-  return notImplemented('renderManagerReportHtml');
+  return render.renderManagerReportHtml(report, analysis);
 }
 
 /**
@@ -118,15 +99,12 @@ export function renderManagerReportHtml(report: ManagerReport, analysis: Analysi
  * warnings, the row count by outcome, and the Please check list.
  */
 export function renderOfficeManagerReportHtml(analysis: Analysis): string {
-  void analysis;
-  return notImplemented('renderOfficeManagerReportHtml');
+  return render.renderOfficeManagerReportHtml(analysis);
 }
 
 /** The email body as plain text, for the Copy button. */
 export function renderEmailText(report: ManagerReport, analysis: Analysis): string {
-  void report;
-  void analysis;
-  return notImplemented('renderEmailText');
+  return render.renderEmailText(report, analysis);
 }
 
 /**
@@ -135,9 +113,7 @@ export function renderEmailText(report: ManagerReport, analysis: Analysis): stri
  * Never addressed to a candidate.
  */
 export function renderEmailDraft(report: ManagerReport, analysis: Analysis): string {
-  void report;
-  void analysis;
-  return notImplemented('renderEmailDraft');
+  return render.renderEmailDraft(report, analysis);
 }
 
 /**
@@ -146,18 +122,15 @@ export function renderEmailDraft(report: ManagerReport, analysis: Analysis): str
  * Characters that are not allowed in Windows file names are removed.
  */
 export function buildOutputFiles(analysis: Analysis): OutputFile[] {
-  void analysis;
-  return notImplemented('buildOutputFiles');
+  return download.buildOutputFiles(analysis);
 }
 
 /** Packs the files into one zip archive. */
 export async function buildZip(files: OutputFile[]): Promise<Uint8Array> {
-  void files;
-  return notImplemented('buildZip');
+  return download.buildZip(files);
 }
 
 /** Name of the downloaded archive, for example "stuck-candidates-2026-11-30.zip". */
 export function zipFileName(asOf: string): string {
-  void asOf;
-  return notImplemented('zipFileName');
+  return download.zipFileName(asOf);
 }
