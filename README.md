@@ -1,4 +1,4 @@
-# Stuck candidates: weekly check
+# Weekly hiring pipeline review
 
 This tool reads the weekly applicant export from Discovered and lists, for each hiring manager, the candidates who are stuck. It prepares a report and an email draft for each hiring manager, and a report for the office manager listing the rows that need checking.
 
@@ -13,8 +13,8 @@ Save the file `index.html` that you received to a folder on your computer, for e
 ### Each Monday
 
 1. Export the applicants from Discovered as an Excel file (`.xlsx` or `.xls`) or a CSV file (`.csv`).
-2. Open the tool and click **Choose file**. Select the export.
-3. Check the date under **Count days to**. It shows today's date. Change it only to repeat an earlier week's check.
+2. Open the tool and click **Choose file**. Select the exported file.
+3. Check the **As-of date**. It shows today's date. Change it only to repeat an earlier week's review.
 4. Read the summary and any warnings.
 5. Click **Download all**. A compressed folder named, for example, `stuck-candidates-2026-11-30.zip` is saved to your Downloads folder.
 6. Open the folder. For each hiring manager, open the email draft (`.eml`), add the hiring manager's email address, and send it. Alternatively, use the **Copy email text** button on the screen and paste the text into a new email.
@@ -51,14 +51,14 @@ Every row in the file is counted exactly once, and the counts add up to the numb
 | Rejected, Hired, Withdrawn | Never. |
 | Any other or blank status | Cannot be judged, so the row goes to Please check. |
 
-Days are counted from the Status Date to the date under **Count days to**.
+Days are counted from the Status Date to the **As-of date**.
 
 ### What Please check means
 
 A row is listed under Please check when any of the following applies. The row is still assessed as normal, so a stuck candidate with a data problem stays on the hiring manager's list as well.
 
 - The name, email, job title, hiring manager or status date is missing.
-- The status date cannot be read, is after the date counted to, or is a real date only when read day first (for example 25/11/2026).
+- The status date cannot be read, is after the as-of date, or is a real date only when read day first (for example 25/11/2026).
 - The status is not recognised.
 - The assessment score is missing at a stage where one is expected (Assessment Completed or later).
 - The same email and job title appear on another row with different details.
@@ -83,7 +83,7 @@ Rows with no hiring manager appear only in your Please check list, so please fol
 | The file has a header row but no applicant rows. | Export the applicants again. |
 | Some expected columns are missing. | Check the export settings in Discovered. Missing values are treated as blank. |
 | The file has columns the tool does not use. | No action is needed. They do not affect the results. |
-| The newest status date is more than 7 days old. | Check that the file is this week's export and that the date to count to is correct. |
+| The newest status date is more than 7 days old. | Check that the file is this week's export and that the as-of date is correct. |
 | No status date is more than 7 days old. | The export may contain only recent applicants. Candidates who have waited longer may be missing. |
 
 If the file is empty, is not a CSV or Excel file, or has no Status column, the tool shows a message and produces no files.

@@ -82,7 +82,7 @@ export function normaliseStatus(text: string): KnownStatus | null {
  * Applies the rules in docs/definition-of-done.md to every row.
  *
  * Columns are matched by header name, ignoring capitalisation, extra
- * spaces and column order. asOf is the date days are counted to, as ISO
+ * spaces and column order. asOf is the as-of date, as ISO
  * text. Throws ExportError when there is no Status column.
  */
 export function analyse(table: RawTable, asOf: string): Analysis {

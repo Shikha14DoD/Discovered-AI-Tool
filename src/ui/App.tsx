@@ -115,7 +115,7 @@ export function App() {
   const result: Result = useMemo(() => {
     if (!file) return { kind: 'none' };
     if (!isRealIsoDate(asOf)) {
-      return { kind: 'error', message: 'Please enter the date to count days to.' };
+      return { kind: 'error', message: 'Please enter the as-of date.' };
     }
     try {
       return { kind: 'ok', analysis: analyse(readExport(file.name, file.bytes), asOf) };
@@ -148,32 +148,33 @@ export function App() {
   return (
     <div className="page">
       <header className="page-header">
-        <h1>Stuck candidates: weekly check</h1>
+        <h1>Weekly hiring pipeline review</h1>
         <p>
-          Select this week&rsquo;s applicant export from Discovered. The tool lists the candidates who are stuck for
-          each hiring manager, prepares their email drafts, and lists the rows you should check. The file stays on
-          this computer and is not sent anywhere.
+          Review where every candidate stands in the hiring process. Select the applicant data exported from
+          Discovered and the as-of date. The tool identifies candidates who are stuck, prepares a report and an email
+          draft for each hiring manager, and lists the records that need checking. The file stays on this computer
+          and is not sent anywhere.
         </p>
       </header>
 
       <main>
         <section className="panel" aria-labelledby="step-heading">
-          <h2 id="step-heading">1. Choose the export and the date</h2>
+          <h2 id="step-heading">1. Select the exported file and the as-of date</h2>
           <div className="fields">
             <div className="field">
-              <label htmlFor={fileInputId}>Export from Discovered (.csv, .xlsx or .xls)</label>
+              <label htmlFor={fileInputId}>Exported file from Discovered (.csv, .xlsx or .xls)</label>
               <input id={fileInputId} type="file" accept=".csv,.xlsx,.xls" onChange={onFileChange} />
               <p className="hint">{file ? `Selected file: ${file.name}` : 'No file selected yet.'}</p>
             </div>
             <div className="field">
-              <label htmlFor={dateInputId}>Count days to</label>
+              <label htmlFor={dateInputId}>As-of date</label>
               <input
                 id={dateInputId}
                 type="date"
                 value={asOf}
                 onChange={(event) => setAsOf(event.currentTarget.value)}
               />
-              <p className="hint">Normally today&rsquo;s date. Change it only to repeat an earlier week&rsquo;s check.</p>
+              <p className="hint">Days in each status are calculated up to this date. Normally today&rsquo;s date; change it only to repeat an earlier week&rsquo;s review.</p>
             </div>
           </div>
         </section>
@@ -212,7 +213,7 @@ function Results({ analysis }: { analysis: Analysis }) {
   return (
     <>
       <section className="panel" aria-labelledby="summary-heading">
-        <h2 id="summary-heading">2. Summary, counted to {longDate(analysis.asOf)}</h2>
+        <h2 id="summary-heading">2. Summary as of {longDate(analysis.asOf)}</h2>
 
         {analysis.warnings.length > 0 && (
           <div className="message warning" role="status">

@@ -128,11 +128,11 @@ function managerBodyHtml(report: ManagerReport, analysis: Analysis, asEmail: boo
 
   if (report.stuck.length === 0 && report.needsCheck.length === 0) {
     parts.push(
-      `<p style="${P}">No candidates need attention this week. The weekly check of the applicant export, counted to ${e(asOf)}, found no stuck candidates and no records to check for you.</p>`,
+      `<p style="${P}">No candidates need attention this week. The weekly review of the applicant export as of ${e(asOf)} found no stuck candidates and no records to check for you.</p>`,
     );
   } else {
     parts.push(
-      `<p style="${P}">This is the weekly check of the applicant export, with days counted to ${e(asOf)}. The status shown is the last step recorded in Discovered.</p>`,
+      `<p style="${P}">This is the weekly review of the applicant export as of ${e(asOf)}. The status shown is the last step recorded in Discovered.</p>`,
     );
     parts.push(`<h2 style="${H2}">Stuck candidates (${report.stuck.length})</h2>`);
     if (report.stuck.length === 0) parts.push(`<p style="${P}">There are no stuck candidates this week.</p>`);
@@ -176,7 +176,7 @@ export function renderOfficeManagerReportHtml(analysis: Analysis): string {
   const asOf = formatLongDate(analysis.asOf);
   const parts: string[] = [];
   parts.push(`<h1 style="${H1}">${e(officeManagerTitle(analysis))}</h1>`);
-  parts.push(`<p style="${P}">Days are counted to ${e(asOf)}. The file contains ${analysis.totalRows} applicant ${analysis.totalRows === 1 ? 'row' : 'rows'}.</p>`);
+  parts.push(`<p style="${P}">Days in status are calculated as of ${e(asOf)}. The file contains ${analysis.totalRows} applicant ${analysis.totalRows === 1 ? 'row' : 'rows'}.</p>`);
 
   parts.push(`<h2 style="${H2}">Warnings about the file</h2>`);
   if (analysis.warnings.length === 0) parts.push(`<p style="${P}">There are no warnings about the file.</p>`);
@@ -248,12 +248,12 @@ export function renderEmailText(report: ManagerReport, analysis: Analysis): stri
 
   if (report.stuck.length === 0 && report.needsCheck.length === 0) {
     lines.push(
-      `No candidates need attention this week. The weekly check of the applicant export, counted to ${asOf}, found no stuck candidates and no records to check for you.`,
+      `No candidates need attention this week. The weekly review of the applicant export as of ${asOf} found no stuck candidates and no records to check for you.`,
       '',
     );
   } else {
     lines.push(
-      `This is the weekly check of the applicant export, with days counted to ${asOf}. The status shown is the last step recorded in Discovered.`,
+      `This is the weekly review of the applicant export as of ${asOf}. The status shown is the last step recorded in Discovered.`,
       '',
     );
     lines.push(`STUCK CANDIDATES (${report.stuck.length})`);

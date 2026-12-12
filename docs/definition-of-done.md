@@ -16,7 +16,7 @@
 
 1. The office manager exports the data from Discovered and saves it as `applicants-2026-11-30.xlsx`.
 2. She double-clicks `index.html` in the tool's folder, and it opens in her web browser.
-3. She clicks **Choose file**, selects `applicants-2026-11-30.xlsx`, and confirms the date to count to (30 November 2026).
+3. She clicks **Choose file**, selects `applicants-2026-11-30.xlsx`, and confirms the as-of date (30 November 2026).
 4. The tool shows a summary and each hiring manager's email text, with a **Copy** button for each.
 5. She clicks **Download all** and receives one compressed folder containing `Dana Wu.html`, `Dana Wu.eml`, `Mike Torres.html`, `Mike Torres.eml` and `Office manager.html`.
 6. She opens each email draft, adds the hiring manager's address, and sends it.
@@ -98,7 +98,7 @@ Closed applications are not checked for data problems, because no action is need
 5. What are the hiring managers' email addresses, so the drafts can be addressed?
 6. Does "Send Assessment" mean the assessment has been sent, or that it still needs to be sent?
 
-## Acceptance check on the sample file (counted to 30 November 2026)
+## Acceptance check on the sample file (as of 30 November 2026)
 
 | Outcome | Rows |
 |---|---|

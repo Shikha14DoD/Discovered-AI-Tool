@@ -139,7 +139,7 @@ export interface Application {
   /** Values of columns the tool does not use, keyed by header. Kept, never dropped. */
   extraColumns: Record<string, string>;
 
-  /** Calendar days from statusDate to the date counted to, or null when unknown. */
+  /** Calendar days from statusDate to the as-of date, or null when unknown. */
   daysInStatus: number | null;
   outcome: Outcome;
   /** Why the candidate is stuck. Set only when outcome is 'stuck'. */
@@ -174,7 +174,7 @@ export type WarningCode =
   | 'missing_columns'
   /** The file has columns the tool does not use. Their values are kept. */
   | 'unrecognised_columns'
-  /** The newest status date is more than 7 days before the date counted to. */
+  /** The newest status date is more than 7 days before the as-of date. */
   | 'stale_export'
   /** No status date is more than 7 days old: the file may cover only last week. */
   | 'short_coverage';
@@ -189,7 +189,7 @@ export type OutcomeCounts = Record<Outcome, number>;
 
 /** The full result of applying the rules to one export. */
 export interface Analysis {
-  /** The date days are counted to, as ISO text. */
+  /** The as-of date: days in status are counted up to it, as ISO text. */
   asOf: string;
   /** Number of data rows read from the file. Equals the sum of counts. */
   totalRows: number;

@@ -208,7 +208,7 @@ function rowIssues(app: Application, asOf: string): Issue[] {
         issues.push(
           issue(
             'future_status_date',
-            `The status date (${formatLongDate(parsed.date)}) is after the date counted to (${formatLongDate(asOf)}).`,
+            `The status date (${formatLongDate(parsed.date)}) is after the as-of date (${formatLongDate(asOf)}).`,
           ),
         );
       }
@@ -323,7 +323,7 @@ function buildWarnings(
   if (newest !== null && newest > COVERAGE_DAYS) {
     warnings.push({
       code: 'stale_export',
-      message: `The newest status date in the file is ${formatDays(newest)} before ${formatLongDate(asOf)}. The export may be out of date; please check that it is this week's export and that the date to count to is correct.`,
+      message: `The newest status date in the file is ${formatDays(newest)} before ${formatLongDate(asOf)}. The export may be out of date; please check that it is this week's export and that the as-of date is correct.`,
     });
   }
   if (oldest !== null && oldest <= COVERAGE_DAYS) {
@@ -341,12 +341,12 @@ function buildWarnings(
  * Applies the rules in docs/definition-of-done.md to every row.
  *
  * Columns are matched by header name, ignoring capitalisation, extra
- * spaces and column order. asOf is the date days are counted to, as ISO
+ * spaces and column order. asOf is the as-of date, as ISO
  * text. Throws ExportError when there is no Status column.
  */
 export function analyse(table: RawTable, asOf: string): Analysis {
   if (!isIsoDate(asOf)) {
-    throw new Error(`The date to count to must be a real date written as YYYY-MM-DD, not "${asOf}".`);
+    throw new Error(`The as-of date must be a real date written as YYYY-MM-DD, not "${asOf}".`);
   }
   const layout = layoutColumns(table);
   if (layout.index.status === undefined) {
