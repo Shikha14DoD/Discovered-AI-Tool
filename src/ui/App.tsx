@@ -152,8 +152,7 @@ export function App() {
         <p>
           Review where every candidate stands in the hiring process. Select the applicant data exported from
           Discovered and the as-of date. The tool identifies candidates who are stuck, prepares a report and an email
-          draft for each hiring manager, and lists the records that need checking. The file stays on this computer
-          and is not sent anywhere.
+          draft for each hiring manager, and lists the records that need checking.
         </p>
       </header>
 
