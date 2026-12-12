@@ -1,0 +1,279 @@
+/* Plain, readable styling for the weekly check screen. No external fonts or files. */
+
+:root {
+  color-scheme: light;
+  --text: #1a1a1a;
+  --muted: #4a4a4a;
+  --border: #8a8a8a;
+  --panel: #ffffff;
+  --page: #f3f5f7;
+  --accent: #0b5394;
+  --accent-dark: #083d6e;
+  --error-bg: #fdecea;
+  --error-border: #b3261e;
+  --warning-bg: #fff6db;
+  --warning-border: #8a6100;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font-family: 'Segoe UI', Calibri, Arial, Helvetica, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+
+.page-header h1 {
+  margin: 0 0 8px;
+  font-size: 28px;
+}
+
+.page-header p {
+  margin: 0 0 16px;
+  max-width: 70ch;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid #d0d5da;
+  border-radius: 6px;
+  padding: 16px 20px;
+  margin: 0 0 20px;
+}
+
+.panel h2 {
+  margin: 0 0 12px;
+  font-size: 22px;
+}
+
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 260px;
+}
+
+.field label {
+  font-weight: 600;
+}
+
+input[type='file'],
+input[type='date'] {
+  font: inherit;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: #fff;
+}
+
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+button {
+  font: inherit;
+  padding: 8px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+button:hover {
+  background: #e8f0f8;
+}
+
+button.primary {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  padding: 10px 22px;
+}
+
+button.primary:hover {
+  background: var(--accent-dark);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid #f2a900;
+  outline-offset: 2px;
+}
+
+.message {
+  border-left: 6px solid;
+  border-radius: 4px;
+  padding: 12px 16px;
+  margin: 0 0 20px;
+}
+
+.message.error {
+  background: var(--error-bg);
+  border-color: var(--error-border);
+  font-weight: 600;
+}
+
+.message.warning {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+}
+
+.message h3 {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+
+.message ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  margin: 0 0 16px;
+}
+
+table.data {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+}
+
+table.data caption {
+  text-align: left;
+  font-weight: 600;
+  padding: 0 0 6px;
+}
+
+table.data th,
+table.data td {
+  border: 1px solid var(--border);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+table.data thead th {
+  background: #e8ecf0;
+}
+
+table.data tfoot th,
+table.data tfoot td {
+  font-weight: 700;
+}
+
+table.data .num {
+  text-align: right;
+}
+
+table.counts {
+  max-width: 860px;
+  margin: 0 0 16px;
+}
+
+table.counts tbody th {
+  font-weight: 600;
+}
+
+.contact {
+  color: var(--muted);
+}
+
+.issues {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.manager-summary {
+  margin: 0 0 16px;
+  padding-left: 20px;
+}
+
+.download {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.manager {
+  border-top: 1px solid #d0d5da;
+  padding: 12px 0 8px;
+}
+
+.manager:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+
+.manager h3 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+
+.manager h4 {
+  margin: 12px 0 4px;
+  font-size: 16px;
+}
+
+.email-text {
+  width: 100%;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 13px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  resize: vertical;
+}
+
+.copy {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0 0;
+}
+
+@media print {
+  body {
+    background: #fff;
+  }
+  .panel {
+    border: none;
+    padding: 0;
+  }
+  input,
+  button,
+  .copy,
+  .download button {
+    display: none;
+  }
+  .table-wrap {
+    overflow: visible;
+  }
+}

@@ -10,6 +10,9 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // The tool makes no network requests. Vite's preload helper is not
+    // needed for a single inlined file, so it is left out of the build.
+    modulePreload: { polyfill: false },
   },
   test: {
     include: ['tests/**/*.test.ts'],
