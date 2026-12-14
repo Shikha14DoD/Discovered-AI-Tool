@@ -16,12 +16,14 @@ import type { Analysis, RawTable } from '../src/core';
 import {
   AS_OF,
   MESSY_CSV_PATH,
+  SAMPLE_CSV_PATH,
   SAMPLE_XLSX_PATH,
   STANDARD_HEADERS,
   issueCodes,
   makeTable,
   person,
   readBytes,
+  readText,
   reportFor,
   row,
   rowNumbers,
@@ -179,6 +181,79 @@ describe('column order and extra columns', () => {
   });
 });
 
+describe('the sample under headings matched by meaning', () => {
+  const MEANING: Record<string, string> = {
+    'Candidate Name': 'Applicant',
+    Email: 'E-mail Address',
+    'Job Title': 'Position',
+    'Hiring Manager': 'Manager',
+    Status: 'Current Status',
+    'Status Date': 'Last Status Change',
+    'Assessment Score': 'Test Score',
+  };
+  const EXPECTED_HEADINGS = {
+    candidateName: 'Applicant',
+    email: 'E-mail Address',
+    jobTitle: 'Position',
+    hiringManager: 'Manager',
+    status: 'Current Status',
+    statusDate: 'Last Status Change',
+    assessmentScore: 'Test Score',
+  };
+
+  const compare = (a: Analysis, b: Analysis) => {
+    expect(rowResults(b)).toEqual(rowResults(a));
+    expect(b.counts).toEqual(a.counts);
+    expect(rowNumbers(b.needsCheck)).toEqual(rowNumbers(a.needsCheck));
+    expect(b.managerReports.map((r) => [r.manager, rowNumbers(r.stuck), rowNumbers(r.needsCheck)])).toEqual(
+      a.managerReports.map((r) => [r.manager, rowNumbers(r.stuck), rowNumbers(r.needsCheck)]),
+    );
+  };
+
+  it('Excel, columns renamed and shuffled: exactly the same outcomes, no warning, headings recorded', () => {
+    const original = readWorkbook(readBytes(SAMPLE_XLSX_PATH));
+    const shuffled = reorderColumns(original, [4, 6, 0, 5, 3, 1, 2]);
+    const renamed: RawTable = { ...shuffled, headers: shuffled.headers.map((h) => MEANING[h] ?? h) };
+    expect(renamed.headers).toEqual([
+      'Current Status',
+      'Test Score',
+      'Applicant',
+      'Last Status Change',
+      'Manager',
+      'E-mail Address',
+      'Position',
+    ]);
+    const a = analyse(original, AS_OF);
+    const b = analyse(renamed, AS_OF);
+    compare(a, b);
+    expect(b.counts).toEqual({ stuck: 26, needs_check: 6, not_yet_stuck: 8, closed: 4, duplicate: 1, superseded: 2 });
+    expect(b.warnings).toEqual([]);
+    expect(b.columns.missing).toEqual([]);
+    expect(b.columns.unrecognised).toEqual([]);
+    expect(b.columns.headings).toEqual(EXPECTED_HEADINGS);
+  });
+
+  it('CSV, header line renamed and a title line above it: the same outcomes', () => {
+    const text = readText(SAMPLE_CSV_PATH).replace(/\r\n/g, '\n');
+    const [header, ...rest] = text.split('\n');
+    const renamedHeader = (header ?? '')
+      .split(',')
+      .map((h) => MEANING[h] ?? h)
+      .join(',');
+    const csv = ['Application status report', renamedHeader, ...rest].join('\n');
+    const b = analyse(readCsv(csv), AS_OF);
+    const a = analyse(readCsv(text), AS_OF);
+    expect(b.ignoredRows).toEqual([1]);
+    expect(b.totalRows).toBe(47);
+    expect(b.columns.headings).toEqual(EXPECTED_HEADINGS);
+    expect(b.warnings).toEqual([]);
+    // Every line is one further down, so compare outcomes by candidate in order.
+    const outcomes = (x: Analysis) => x.applications.map((app) => [app.candidateName, app.outcome, issueCodes(app)]);
+    expect(outcomes(b)).toEqual(outcomes(a));
+    expect(b.counts).toEqual(a.counts);
+  });
+});
+
 describe('the messy CSV fixture', () => {
   const load = () => analyse(readExport('messy-export.csv', readBytes(MESSY_CSV_PATH)), AS_OF);
 
@@ -280,7 +355,8 @@ describe('the messy CSV fixture', () => {
 
   it('warns about the unrecognised Notes column and names the repaired rows 17 and 18', () => {
     const a = load();
-    expect(a.columns).toEqual({ missing: [], unrecognised: ['Notes'] });
+    expect(a.columns.missing).toEqual([]);
+    expect(a.columns.unrecognised).toEqual(['Notes']);
     expect(warningCodes(a)).toEqual(['repaired_rows', 'unrecognised_columns']);
     const repaired = a.warnings.find((w) => w.code === 'repaired_rows');
     expect(repaired?.message).toMatch(/\b17\b/);
@@ -736,9 +812,9 @@ describe('odd text', () => {
 
   it('reads odd text from a CSV file', () => {
     const csv =
-      'Candidate Name,Status,Hiring Manager\n' +
-      '"<b>Ana</b> & ""Co""",Assessment Completed,Zoë Ångström\n' +
-      `"${'x'.repeat(20_000)}",Hired,\n`;
+      'Candidate Name,Status,Hiring Manager,Status Date\n' +
+      '"<b>Ana</b> & ""Co""",Assessment Completed,Zoë Ångström,2026-11-20\n' +
+      `"${'x'.repeat(20_000)}",Hired,,2026-11-20\n`;
     const a = analyse(readExport('odd.csv', new TextEncoder().encode(csv)), AS_OF);
     expect(row(a, 2).candidateName).toBe('<b>Ana</b> & "Co"');
     expect(row(a, 2).hiringManager).toBe('Zoë Ångström');
@@ -748,38 +824,54 @@ describe('odd text', () => {
 });
 
 describe('malformed tables never throw anything but ExportError', () => {
+  // The four required columns, so that the oddities below are what is tested.
+  const REQ = ['Candidate Name', 'Hiring Manager', 'Status', 'Status Date'];
+  const base = ['Ana Kim', 'Dana Wu', 'Offer Sent', '2026-11-10'];
   const cases: [string, RawTable][] = [
     [
       'rows with more cells than headers',
-      { headers: ['Status'], rows: [{ rowNumber: 2, cells: ['Hired', 'extra', 'more'] }] },
+      { headers: REQ, rows: [{ rowNumber: 2, cells: ['Ana Kim', 'Dana Wu', 'Hired', '2026-11-10', 'extra', 'more'] }] },
     ],
-    [
-      'a blank header',
-      { headers: ['Status', '', 'Email'], rows: [{ rowNumber: 2, cells: ['Offer Sent', 'x', 'a@b.c'] }] },
-    ],
+    ['a blank header', { headers: [...REQ, '', 'Email'], rows: [{ rowNumber: 2, cells: [...base, 'x', 'a@b.c'] }] }],
     [
       'a duplicated header',
-      {
-        headers: ['Status', 'Email', 'Email'],
-        rows: [{ rowNumber: 2, cells: ['Offer Sent', 'a@b.c', 'b@c.d'] }],
-      },
+      { headers: [...REQ, 'Email', 'Email'], rows: [{ rowNumber: 2, cells: [...base, 'a@b.c', 'b@c.d'] }] },
     ],
     [
-      'a header with only spaces',
-      { headers: ['  ', 'Status'], rows: [{ rowNumber: 2, cells: ['x', 'Interview Requested'] }] },
+      'a duplicated required header',
+      { headers: [...REQ, 'Status'], rows: [{ rowNumber: 2, cells: [...base, 'Hired'] }] },
     ],
+    ['a header with only spaces', { headers: ['  ', ...REQ], rows: [{ rowNumber: 2, cells: ['x', ...base] }] }],
+    ['no headers at all', { headers: [], rows: [{ rowNumber: 2, cells: ['x', 'y'] }] }],
   ];
 
   for (const [label, table] of cases) {
     it(label, () => {
-      const a = analyse(table, AS_OF);
+      let a: Analysis | null = null;
+      try {
+        a = analyse(table, AS_OF);
+      } catch (error) {
+        expect(error).toBeInstanceOf(ExportError);
+      }
+      if (a === null) return;
       expectNoRowLost(a, table.rows.length);
       expect(() => buildOutputFiles(a)).not.toThrow();
     });
   }
 
+  it('a blank header and a header with only spaces are processed', () => {
+    for (const [, table] of cases.filter(([label]) => label.includes('blank header') || label.includes('only spaces'))) {
+      const a = analyse(table, AS_OF);
+      expectNoRowLost(a, 1);
+      expect(row(a, 2).outcome).toBe('stuck');
+    }
+  });
+
   it('rows with no cells are not candidate data: ignored, not counted', () => {
-    const table: RawTable = { headers: ['Status', 'Email'], rows: [{ rowNumber: 2, cells: [] }] };
+    const table: RawTable = {
+      headers: ['Candidate Name', 'Hiring Manager', 'Status', 'Status Date'],
+      rows: [{ rowNumber: 2, cells: [] }],
+    };
     const a = analyse(table, AS_OF);
     expectNoRowLost(a, 0);
     expect(a.ignoredRows).toEqual([2]);

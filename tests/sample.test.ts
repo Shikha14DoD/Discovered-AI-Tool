@@ -69,7 +69,17 @@ for (const [label, load] of sources) {
       const a = load();
       expect(a.warnings).toEqual([]);
       expect(a.ignoredRows).toEqual([]);
-      expect(a.columns).toEqual({ missing: [], unrecognised: [] });
+      expect(a.columns.missing).toEqual([]);
+      expect(a.columns.unrecognised).toEqual([]);
+      expect(a.columns.headings).toEqual({
+        candidateName: 'Candidate Name',
+        email: 'Email',
+        jobTitle: 'Job Title',
+        hiringManager: 'Hiring Manager',
+        status: 'Status',
+        statusDate: 'Status Date',
+        assessmentScore: 'Assessment Score',
+      });
     });
 
     it('has exactly two manager reports: Dana Wu and Mike Torres', () => {

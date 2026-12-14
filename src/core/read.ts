@@ -3,8 +3,8 @@
 import * as XLSX from 'xlsx';
 import { excelSerialToIso } from './dates';
 import { ExportError } from './errors';
-import { comparisonKey } from './text';
-import { COLUMNS, type RawRow, type RawTable } from './types';
+import { chooseColumns, isHeaderLine } from './headings';
+import type { RawRow, RawTable } from './types';
 
 const EMPTY_FILE_MESSAGE =
   'The selected file is empty. Please export the applicants from Discovered again and select the new file.';
@@ -13,23 +13,16 @@ function isBlankCell(cell: string): boolean {
   return cell.trim() === '';
 }
 
-const STATUS_HEADER = comparisonKey(COLUMNS.status);
-
-/** True when the line has a "Status" column heading, ignoring capitalisation and spacing. */
-function hasStatusHeading(cells: string[]): boolean {
-  return cells.some((c) => comparisonKey(c) === STATUS_HEADER);
-}
-
 /**
  * Builds a table from rows of cells. The header is the first row with a
- * "Status" column heading, or the first row that is not blank when no row
- * has one. Rows above the header (titles or notes) are left out and listed
+ * heading recognised as Status and at least one other recognised heading,
+ * or the first row that is not blank when no row qualifies. Rows above the header (titles or notes) are left out and listed
  * in ignoredRows. Completely blank rows are left out. Row numbers are kept.
  */
 function toTable(records: { rowNumber: number; cells: string[] }[]): RawTable | null {
   const nonBlank = records.filter((r) => r.cells.some((c) => !isBlankCell(c)));
   if (nonBlank.length === 0) return null;
-  const found = nonBlank.findIndex((r) => hasStatusHeading(r.cells));
+  const found = nonBlank.findIndex((r) => isHeaderLine(r.cells));
   const headerIndex = found === -1 ? 0 : found;
   const header = nonBlank[headerIndex]!;
   const rows: RawRow[] = nonBlank.slice(headerIndex + 1).map((r) => ({ rowNumber: r.rowNumber, cells: r.cells }));
@@ -49,35 +42,58 @@ function withoutIgnored(rows: number[], table: RawTable): number[] {
 /** Lines searched for the header when choosing the separator. */
 const DELIMITER_LINES = 50;
 
-/**
- * Picks the separator from the header line: comma, unless the line clearly
- * uses semicolons or tabs. The header line is the first line that mentions
- * "status" among the first few lines, otherwise the first non-blank line, so
- * that a title line above the header does not decide the separator.
- */
-function detectDelimiter(text: string): string {
-  const lines: string[] = [];
-  let line = '';
-  let inQuotes = false;
-  for (let i = 0; i < text.length && lines.length < DELIMITER_LINES; i++) {
-    const ch = text[i];
-    if (ch === '"') inQuotes = !inQuotes;
-    else if (!inQuotes && (ch === '\n' || ch === '\r')) {
-      if (line.trim() !== '') lines.push(line);
-      line = '';
-      continue;
-    }
-    if (!inQuotes) line += ch;
-  }
-  if (line.trim() !== '' && lines.length < DELIMITER_LINES) lines.push(line);
-  const firstLine = lines.find((l) => /status/i.test(l)) ?? lines[0] ?? '';
-  const count = (sep: string) => firstLine.split(sep).length - 1;
+const SEPARATORS = [',', ';', '\t'];
+
+/** Picks the separator from counts on one line: comma, unless the line clearly uses semicolons or tabs. */
+function separatorByCount(unquoted: string): string {
+  const count = (sep: string) => unquoted.split(sep).length - 1;
   const commas = count(',');
   const semicolons = count(';');
   const tabs = count('\t');
   if (tabs > commas && tabs >= semicolons && tabs > 0) return '\t';
   if (semicolons > commas && semicolons > 0) return ';';
   return ',';
+}
+
+/** Splits one line into cells for recognising headings, removing the quote marks around a cell. */
+function roughCells(line: string, separator: string): string[] {
+  return line.split(separator).map((c) => c.trim().replace(/^"([\s\S]*)"$/, '$1').replace(/""/g, '"'));
+}
+
+/**
+ * Picks the separator from the header line, so that a title line above the
+ * header does not decide it. The header line is the first of the first few
+ * lines that is a header line (see isHeaderLine) when split by a comma, a
+ * semicolon or a tab; otherwise the first non-blank line. On that line the
+ * separator is the one that makes it a header line, or, if that is not
+ * clear, the comma unless the line clearly uses semicolons or tabs.
+ */
+function detectDelimiter(text: string): string {
+  // Each line as written, and without its quoted parts (for counting separators).
+  const lines: { text: string; unquoted: string }[] = [];
+  let line = '';
+  let unquoted = '';
+  let inQuotes = false;
+  for (let i = 0; i < text.length && lines.length < DELIMITER_LINES; i++) {
+    const ch = text[i]!;
+    if (ch === '"') inQuotes = !inQuotes;
+    else if (!inQuotes && (ch === '\n' || ch === '\r')) {
+      if (line.trim() !== '') lines.push({ text: line, unquoted });
+      line = '';
+      unquoted = '';
+      continue;
+    }
+    line += ch;
+    if (!inQuotes && ch !== '"') unquoted += ch;
+  }
+  if (line.trim() !== '' && lines.length < DELIMITER_LINES) lines.push({ text: line, unquoted });
+
+  for (const l of lines) {
+    const fitting = SEPARATORS.filter((sep) => isHeaderLine(roughCells(l.text, sep)));
+    if (fitting.length === 1) return fitting[0]!;
+    if (fitting.length > 1) return separatorByCount(l.unquoted);
+  }
+  return separatorByCount(lines[0]?.unquoted ?? '');
 }
 
 interface CsvRecords {
@@ -306,8 +322,6 @@ function looksLikeWorkbook(bytes: Uint8Array): boolean {
 /** Plain numbers in the Status Date column within this range are read as Excel dates. */
 const PLAUSIBLE_DATE_SERIAL = { min: 20000, max: 80000 };
 
-const STATUS_DATE_HEADER = comparisonKey(COLUMNS.statusDate);
-
 /**
  * Reads the first sheet of an Excel workbook into a table.
  *
@@ -364,8 +378,8 @@ export function readWorkbook(data: ArrayBuffer | Uint8Array): RawTable {
   if (!table) throw noHeader;
 
   // A plain number in the Status Date column that is a plausible Excel date.
-  const dateColumn = table.headers.findIndex((h) => comparisonKey(h) === STATUS_DATE_HEADER);
-  if (dateColumn !== -1) {
+  const dateColumn = chooseColumns(table.headers).index.statusDate;
+  if (dateColumn !== undefined) {
     for (const row of table.rows) {
       const value = plainNumbers.get(`${row.rowNumber}:${dateColumn}`);
       if (value === undefined || value < PLAUSIBLE_DATE_SERIAL.min || value > PLAUSIBLE_DATE_SERIAL.max) continue;

@@ -472,6 +472,41 @@ describe('readCsv: lines above the header', () => {
     expect(ignored(table)).toEqual([1]);
   });
 
+  it('"Application status report" above the header is a title, not the header', () => {
+    const table = readCsv(`Application status report\n${HEADER_LINE}\n${ANA_LINE}\n`);
+    expect(table.headers).toEqual(STANDARD_HEADERS);
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([3]);
+    expect(ignored(table)).toEqual([1]);
+    expect(analyse(table, '2026-11-30').ignoredRows).toEqual([1]);
+  });
+
+  it('a line with a Status heading but no other recognised heading is not the header', () => {
+    const table = readCsv(`Status,,\n${HEADER_LINE}\n${ANA_LINE}\n`);
+    expect(table.headers).toEqual(STANDARD_HEADERS);
+    expect(ignored(table)).toEqual([1]);
+  });
+
+  it('a header of headings matched only by meaning is found after a title line', () => {
+    const table = readCsv(
+      'Weekly applicant export\nApplicant,Manager,Current Status,Last Status Change\nAna Kim,Dana Wu,Offer Sent,2026-11-10\n',
+    );
+    expect(table.headers).toEqual(['Applicant', 'Manager', 'Current Status', 'Last Status Change']);
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([3]);
+    expect(ignored(table)).toEqual([1]);
+    const analysis = analyse(table, '2026-11-30');
+    expect(analysis.totalRows).toBe(1);
+    expect(analysis.applications[0]?.candidateName).toBe('Ana Kim');
+    expect(analysis.applications[0]?.daysInStatus).toBe(20);
+    expect(analysis.applications[0]?.outcome).toBe('stuck');
+  });
+
+  it('when no line qualifies, the first non-blank line is the header', () => {
+    const table = readCsv('\nNotes,Comments\nx,y\n');
+    expect(table.headers).toEqual(['Notes', 'Comments']);
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([3]);
+    expect(ignored(table)).toEqual([]);
+  });
+
   it('nothing is ignored when the header is the first line', () => {
     expect(ignored(readCsv(`${HEADER_LINE}\n${ANA_LINE}\n`))).toEqual([]);
     expect(ignored(readCsv(readText(SAMPLE_CSV_PATH)))).toEqual([]);
@@ -501,6 +536,21 @@ describe('readWorkbook: lines above the header', () => {
     expect(ignored(table)).toEqual([1]);
   });
 
+  it('a header of headings matched only by meaning is found after a title row', () => {
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['Application status report'],
+      ['Applicant', 'Manager', 'Current Status', 'Last Status Change'],
+      ['Ana Kim', 'Dana Wu', 'Offer Sent', '2026-11-10'],
+    ]);
+    const table = readWorkbook(workbookBytes({ Sheet1: sheet }));
+    expect(table.headers).toEqual(['Applicant', 'Manager', 'Current Status', 'Last Status Change']);
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([3]);
+    expect(ignored(table)).toEqual([1]);
+    const analysis = analyse(table, '2026-11-30');
+    expect(analysis.applications[0]?.outcome).toBe('stuck');
+    expect(analysis.applications[0]?.daysInStatus).toBe(20);
+  });
+
   it('the sample workbook has no ignored rows', () => {
     expect(ignored(readWorkbook(readBytes(SAMPLE_XLSX_PATH)))).toEqual([]);
   });
@@ -515,12 +565,12 @@ describe('readWorkbook: lines above the header', () => {
 describe('readWorkbook: plain numbers in the Status Date column', () => {
   const book = (statusDate: number, score: number = 85) => {
     const sheet = XLSX.utils.aoa_to_sheet([
-      ['Candidate Name', 'Status', 'Status Date', 'Assessment Score'],
-      ['Ana Kim', 'Offer Sent', 0, 0],
+      ['Candidate Name', 'Hiring Manager', 'Status', 'Status Date', 'Assessment Score'],
+      ['Ana Kim', 'Dana Wu', 'Offer Sent', 0, 0],
     ]);
     // Plain numbers, with no date format.
-    sheet['C2'] = { t: 'n', v: statusDate };
-    sheet['D2'] = { t: 'n', v: score };
+    sheet['D2'] = { t: 'n', v: statusDate };
+    sheet['E2'] = { t: 'n', v: score };
     return readWorkbook(workbookBytes({ Sheet1: sheet }));
   };
 

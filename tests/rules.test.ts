@@ -4,11 +4,14 @@ import {
   ALWAYS_STUCK_STATUSES,
   CLOSED_STATUSES,
   ExportError,
+  REQUIRED_COLUMNS,
   SCORE_EXPECTED_STATUSES,
+  COLUMNS,
   STATUS_WORDING,
   analyse,
+  recogniseHeading,
 } from '../src/core';
-import type { ActiveStatus, Analysis, Application, RawTable } from '../src/core';
+import type { ActiveStatus, Analysis, Application, ColumnKey, RawTable } from '../src/core';
 import {
   AS_OF,
   STANDARD_HEADERS,
@@ -1717,6 +1720,189 @@ describe('the Please check list and counts', () => {
   });
 });
 
+/** A table built with the standard headings, then given other headings (same column order). */
+function withHeadings(rows: RowSpec[], rename: Partial<Record<string, string>>, headers: string[] = STANDARD_HEADERS): RawTable {
+  const table = makeTable(rows, headers);
+  return { ...table, headers: table.headers.map((h) => rename[h] ?? h) };
+}
+
+/** The ExportError message thrown by analyse, or fails the test. */
+function exportErrorMessage(table: RawTable): string {
+  try {
+    analyse(table, AS_OF);
+  } catch (error) {
+    expect(error).toBeInstanceOf(ExportError);
+    return (error as Error).message;
+  }
+  throw new Error('analyse did not throw ExportError');
+}
+
+describe('recogniseHeading', () => {
+  const meaning = (heading: string, column: ColumnKey) =>
+    expect(recogniseHeading(heading), heading).toEqual({ column, exact: false });
+  const none = (heading: string) => expect(recogniseHeading(heading), heading).toBeNull();
+
+  it('the seven standard names are exact matches', () => {
+    for (const [column, heading] of Object.entries(COLUMNS) as [ColumnKey, string][]) {
+      expect(recogniseHeading(heading), heading).toEqual({ column, exact: true });
+    }
+  });
+
+  it('exact matches ignore capitalisation, spacing and punctuation', () => {
+    expect(recogniseHeading('  STATUS  DATE ')).toEqual({ column: 'statusDate', exact: true });
+    expect(recogniseHeading('status_date')).toEqual({ column: 'statusDate', exact: true });
+    expect(recogniseHeading('Hiring-Manager')).toEqual({ column: 'hiringManager', exact: true });
+    expect(recogniseHeading('candidate name:')).toEqual({ column: 'candidateName', exact: true });
+    expect(recogniseHeading('E-mail')).toEqual({ column: 'email', exact: true });
+  });
+
+  it('step 1: a heading with "email" or "mail" is Email', () => {
+    meaning('Email Address', 'email');
+    meaning('E-mail Address', 'email');
+    meaning('Candidate Email', 'email');
+    meaning('Mail', 'email');
+    // "address" is a step-2 word, but step 1 comes first.
+    meaning('Applicant E-mail Address', 'email');
+  });
+
+  it('step 1: an email heading that mentions a manager, "mgr" or a recruiter is not used', () => {
+    none('Hiring Manager Email');
+    none('Manager E-mail');
+    none('Mgr Email');
+    none('Recruiter Email');
+  });
+
+  it('step 2: identifiers, numbers, contact details, places, sources, notes and links are not used', () => {
+    for (const heading of [
+      'Candidate ID',
+      'Phone Number',
+      'Mobile',
+      'Job No',
+      'Position ID',
+      'Status Notes',
+      'Status Note',
+      'Comments',
+      'Manager Comment',
+      'Home Address',
+      'Location',
+      'City',
+      'Country',
+      'Source',
+      'Candidate Source',
+      'Profile Link',
+      'Resume URL',
+    ]) {
+      none(heading);
+    }
+  });
+
+  it('step 3: "status" or "stage" with a date word is Status Date', () => {
+    meaning('Last Status Change', 'statusDate');
+    meaning('Status Updated', 'statusDate');
+    meaning('Date of Status', 'statusDate');
+    meaning('Stage Date', 'statusDate');
+    meaning('Status Changed', 'statusDate');
+    meaning('Status Since', 'statusDate');
+    meaning('Stage Entered', 'statusDate');
+    meaning('Status Modified', 'statusDate');
+    meaning('Status Update Time', 'statusDate');
+  });
+
+  it('step 4: any other heading with "date" is not used', () => {
+    none('Applied Date');
+    none('Date');
+    none('Interview Date');
+    none('Date Applied');
+  });
+
+  it('a date-like heading that does not mention status or stage is not Status Date', () => {
+    none('Last Updated');
+    none('Updated');
+    none('Last Modified');
+    none('Changed');
+  });
+
+  it('step 5: "status" or "stage" without a date word is Status', () => {
+    meaning('Current Status', 'status');
+    meaning('Application Status', 'status');
+    meaning('Pipeline Stage', 'status');
+    meaning('Stage', 'status');
+  });
+
+  it('step 6: "manager", "mgr" or "hiring lead" is Hiring Manager', () => {
+    meaning('Manager', 'hiringManager');
+    meaning('Hiring Mgr', 'hiringManager');
+    meaning('Manager Name', 'hiringManager');
+    meaning('Hiring Lead', 'hiringManager');
+    meaning('Responsible Manager', 'hiringManager');
+  });
+
+  it('step 7: "score", "result", "grade", "rating" or "points" is Assessment Score', () => {
+    meaning('Score', 'assessmentScore');
+    meaning('Test Score', 'assessmentScore');
+    meaning('Assessment Result', 'assessmentScore');
+    meaning('Grade', 'assessmentScore');
+    meaning('Rating', 'assessmentScore');
+    meaning('Points', 'assessmentScore');
+  });
+
+  it('step 8: "job", "position", "role", "vacancy", "opening" or "requisition" is Job Title', () => {
+    meaning('Job', 'jobTitle');
+    meaning('Position', 'jobTitle');
+    meaning('Role Applied For', 'jobTitle');
+    meaning('Vacancy', 'jobTitle');
+    meaning('Opening', 'jobTitle');
+    meaning('Requisition', 'jobTitle');
+    // Step 8 comes before step 9.
+    meaning('Job Name', 'jobTitle');
+  });
+
+  it('step 9: "name", "candidate" or "applicant" is Candidate Name', () => {
+    meaning('Name', 'candidateName');
+    meaning('Full Name', 'candidateName');
+    meaning('Applicant', 'candidateName');
+    meaning('Candidate', 'candidateName');
+    meaning('Applicant Name', 'candidateName');
+    meaning('First Name', 'candidateName');
+    meaning('Last Name', 'candidateName');
+  });
+
+  it('step 10: anything else is not used', () => {
+    none('Recruiter');
+    none('Referred By');
+    none('Assessment');
+    none('Lead');
+    none('');
+    none('   ');
+  });
+
+  it('steps apply in order: the first that applies decides', () => {
+    meaning('Candidate Email', 'email'); // 1 before 9
+    none('Candidate ID'); // 2 before 9
+    none('Status Notes'); // 2 before 5
+    meaning('Status Date Time', 'statusDate'); // 3 before 4
+    none('Applied Date'); // 4
+    meaning('Manager Name', 'hiringManager'); // 6 before 9
+    meaning('Candidate Score', 'assessmentScore'); // 7 before 9
+    meaning('Role Name', 'jobTitle'); // 8 before 9
+  });
+
+  it('words are whole words: "score" inside "scorecard" or "id" inside "identifier" does not count', () => {
+    none('Scorecard');
+    meaning('Candidate Identifier', 'candidateName');
+  });
+
+  it('capitals and punctuation are ignored', () => {
+    meaning('CURRENT STATUS', 'status');
+    meaning('Current Status:', 'status');
+    meaning('Test Score (%)', 'assessmentScore');
+    meaning('Hiring Mgr.', 'hiringManager');
+    meaning('last status change', 'statusDate');
+    meaning('E-MAIL ADDRESS', 'email');
+    none('Phone #');
+  });
+});
+
 describe('columns', () => {
   it('throws ExportError when there is no Status column', () => {
     const headers = STANDARD_HEADERS.filter((h) => h !== 'Status');
@@ -1744,8 +1930,45 @@ describe('columns', () => {
     expect(app.daysInStatus).toBe(9);
   });
 
-  it('treats a missing optional column as blank on every row and warns', () => {
-    const headers = STANDARD_HEADERS.filter((h) => h !== 'Hiring Manager' && h !== 'Assessment Score');
+  it('the required columns are Status, Status Date, Hiring Manager and Candidate Name', () => {
+    expect([...REQUIRED_COLUMNS].sort()).toEqual(['candidateName', 'hiringManager', 'status', 'statusDate']);
+  });
+
+  for (const [key, heading] of [
+    ['status', 'Status'],
+    ['statusDate', 'Status Date'],
+    ['hiringManager', 'Hiring Manager'],
+    ['candidateName', 'Candidate Name'],
+  ] as const) {
+    it(`a file without a ${heading} column is not processed: ExportError naming ${heading}`, () => {
+      const headers = STANDARD_HEADERS.filter((h) => h !== heading);
+      const message = exportErrorMessage(makeTable([person({ status: 'Interview Requested' })], headers));
+      expect(message, key).toContain(heading);
+    });
+  }
+
+  it('names every missing required column at once, and the headings found', () => {
+    const headers = STANDARD_HEADERS.filter((h) => h !== 'Hiring Manager' && h !== 'Candidate Name');
+    const message = exportErrorMessage(makeTable([person()], headers));
+    expect(message).toContain('Hiring Manager');
+    expect(message).toContain('Candidate Name');
+    // The headings that were found are listed.
+    expect(message).toContain('Job Title');
+    expect(message).toContain('Assessment Score');
+  });
+
+  it('a file with only a Status column is not processed', () => {
+    const table: RawTable = { headers: ['Status'], rows: [{ rowNumber: 2, cells: ['Interview Requested'] }] };
+    const message = exportErrorMessage(table);
+    for (const heading of ['Status Date', 'Hiring Manager', 'Candidate Name']) expect(message).toContain(heading);
+  });
+
+  it('a header-only file without a required column is not processed either', () => {
+    expect(() => analyse(makeTable([], ['Status', 'Status Date', 'Candidate Name']), AS_OF)).toThrow(ExportError);
+  });
+
+  it('treats the missing optional columns (Email, Job Title, Assessment Score) as blank and warns', () => {
+    const headers = STANDARD_HEADERS.filter((h) => h !== 'Email' && h !== 'Job Title' && h !== 'Assessment Score');
     const analysis = analyse(
       makeTable(
         [
@@ -1756,38 +1979,27 @@ describe('columns', () => {
       ),
       AS_OF,
     );
-    expect([...analysis.columns.missing].sort()).toEqual(['assessmentScore', 'hiringManager']);
+    expect([...analysis.columns.missing].sort()).toEqual(['assessmentScore', 'email', 'jobTitle']);
     expect(warningCodes(analysis)).toContain('missing_columns');
-    expect(issueCodes(row(analysis, 2))).toEqual(['missing_assessment_score', 'missing_hiring_manager']);
-    expect(issueCodes(row(analysis, 3))).toEqual(['missing_hiring_manager']);
+    expect(row(analysis, 2).email).toBe('');
+    expect(row(analysis, 2).jobTitle).toBe('');
+    expect(row(analysis, 2).assessmentScore).toBe('');
+    expect(issueCodes(row(analysis, 2))).toEqual(['missing_assessment_score', 'missing_email', 'missing_job_title']);
+    expect(issueCodes(row(analysis, 3))).toEqual(['missing_email', 'missing_job_title']);
     expect(row(analysis, 2).outcome).toBe('stuck');
     expect(row(analysis, 3).outcome).toBe('stuck');
-    expect(analysis.managerReports).toEqual([]);
-    expect(row(analysis, 2).hiringManager).toBe('');
-  });
-
-  it('without a Status Date column, always-stuck rows are stuck with unknown days and others need checking', () => {
-    const headers = STANDARD_HEADERS.filter((h) => h !== 'Status Date');
-    const analysis = analyse(
-      makeTable([person({ status: 'Interview Requested' }), person({ status: 'Offer Sent' })], headers),
-      AS_OF,
-    );
-    expect(analysis.columns.missing).toEqual(['statusDate']);
-    expect(row(analysis, 2).outcome).toBe('stuck');
-    expect(row(analysis, 2).daysInStatus).toBeNull();
-    expect(row(analysis, 3).outcome).toBe('needs_check');
-    expect(issueCodes(row(analysis, 3))).toEqual(['missing_status_date']);
-  });
-
-  it('a file with only a Status column still works', () => {
-    const analysis = analyse(
-      { headers: ['Status'], rows: [{ rowNumber: 2, cells: ['Interview Requested'] }, { rowNumber: 3, cells: ['Hired'] }] },
-      AS_OF,
-    );
-    expect(analysis.columns.missing).toHaveLength(6);
-    expect(row(analysis, 2).outcome).toBe('stuck');
-    expect(row(analysis, 3).outcome).toBe('closed');
+    expect(rowNumbers(reportFor(analysis, 'Dana Wu').stuck)).toEqual([3, 2]);
     expect(sumCounts(analysis)).toBe(2);
+  });
+
+  it('a single missing optional column is processed with a warning', () => {
+    for (const heading of ['Email', 'Job Title', 'Assessment Score']) {
+      const headers = STANDARD_HEADERS.filter((h) => h !== heading);
+      const analysis = analyse(makeTable([person({ status: 'Offer Sent', statusDate: daysBefore(AS_OF, 9) })], headers), AS_OF);
+      expect(analysis.columns.missing, heading).toHaveLength(1);
+      expect(warningCodes(analysis), heading).toContain('missing_columns');
+      expect(row(analysis, 2).outcome, heading).toBe('stuck');
+    }
   });
 
   it('keeps extra columns in extraColumns and warns about them', () => {
@@ -1815,6 +2027,172 @@ describe('columns', () => {
     expect(app.statusDateText).toBe('');
     expect(app.assessmentScore).toBe('');
     expect(issueCodes(app)).toEqual(['missing_assessment_score', 'missing_status_date']);
+  });
+
+  it('columns.headings shows the standard headings as written', () => {
+    const analysis = analyse(makeTable([person()]), AS_OF);
+    expect(analysis.columns.headings).toEqual({
+      candidateName: 'Candidate Name',
+      email: 'Email',
+      jobTitle: 'Job Title',
+      hiringManager: 'Hiring Manager',
+      status: 'Status',
+      statusDate: 'Status Date',
+      assessmentScore: 'Assessment Score',
+    });
+  });
+});
+
+describe('columns matched by meaning', () => {
+  const MEANING: Record<string, string> = {
+    'Candidate Name': 'Applicant',
+    Email: 'E-mail Address',
+    'Job Title': 'Position',
+    'Hiring Manager': 'Manager',
+    Status: 'Current Status',
+    'Status Date': 'Last Status Change',
+    'Assessment Score': 'Test Score',
+  };
+
+  const rows = (): RowSpec[] => [
+    person({ candidateName: 'Ana Ruiz', status: 'Offer Sent', statusDate: daysBefore(AS_OF, 9) }),
+    person({ status: 'Assessment Completed', statusDate: daysBefore(AS_OF, 2), assessmentScore: '' }),
+    person({ status: 'New candidate', statusDate: daysBefore(AS_OF, 1), hiringManager: 'Mike Torres' }),
+    person({ status: 'Rejected', statusDate: daysBefore(AS_OF, 30) }),
+  ];
+
+  it('the same rows under headings matched by meaning give the same results, silently', () => {
+    const spec = rows();
+    const standard = analyse(makeTable(spec), AS_OF);
+    const meaning = analyse(withHeadings(spec, MEANING), AS_OF);
+    const strip = (a: Analysis) =>
+      a.applications.map((x) => [x.rowNumber, x.candidateName, x.email, x.jobTitle, x.hiringManager, x.status, x.statusDate, x.assessmentScore, x.outcome, issueCodes(x)]);
+    expect(strip(meaning)).toEqual(strip(standard));
+    expect(meaning.counts).toEqual(standard.counts);
+    expect(meaning.warnings).toEqual([]);
+    expect(meaning.columns.missing).toEqual([]);
+    expect(meaning.columns.unrecognised).toEqual([]);
+    expect(meaning.columns.headings).toEqual({
+      candidateName: 'Applicant',
+      email: 'E-mail Address',
+      jobTitle: 'Position',
+      hiringManager: 'Manager',
+      status: 'Current Status',
+      statusDate: 'Last Status Change',
+      assessmentScore: 'Test Score',
+    });
+  });
+
+  it('"First Name" + "Last Name" form the candidate name, first name first', () => {
+    const headers = ['First Name', 'Last Name', 'Email', 'Job Title', 'Hiring Manager', 'Status', 'Status Date', 'Assessment Score'];
+    const table: RawTable = {
+      headers,
+      rows: [{ rowNumber: 2, cells: ['Rosa', 'Lopez', 'rosa@x.com', 'Plumber', 'Dana Wu', 'Offer Sent', '2026-11-10', '80'] }],
+    };
+    const analysis = analyse(table, AS_OF);
+    expect(row(analysis, 2).candidateName).toBe('Rosa Lopez');
+    expect(row(analysis, 2).outcome).toBe('stuck');
+    expect(analysis.columns.headings.candidateName).toBe('First Name + Last Name');
+    expect(analysis.columns.unrecognised).toEqual([]);
+    expect(analysis.columns.missing).toEqual([]);
+    // Only the date warning (one row, 20 days old); nothing about the columns.
+    expect(warningCodes(analysis)).toEqual(['stale_export']);
+  });
+
+  it('first name first even when the last name column comes first', () => {
+    const table: RawTable = {
+      headers: ['Last Name', 'Status', 'First Name', 'Status Date', 'Hiring Manager'],
+      rows: [{ rowNumber: 2, cells: ['Lopez', 'Offer Sent', 'Rosa', '2026-11-10', 'Dana Wu'] }],
+    };
+    expect(row(analyse(table, AS_OF), 2).candidateName).toBe('Rosa Lopez');
+  });
+
+  it('"Given Name" + "Surname", and "Given Name" + "Family Name", work too', () => {
+    for (const last of ['Surname', 'Family Name']) {
+      const table: RawTable = {
+        headers: ['Given Name', last, 'Status', 'Status Date', 'Hiring Manager'],
+        rows: [{ rowNumber: 2, cells: ['Rosa', 'Lopez', 'Offer Sent', '2026-11-10', 'Dana Wu'] }],
+      };
+      const analysis = analyse(table, AS_OF);
+      expect(row(analysis, 2).candidateName, last).toBe('Rosa Lopez');
+      expect(analysis.columns.headings.candidateName, last).toBe(`Given Name + ${last}`);
+    }
+  });
+
+  it('an exact heading wins: "Status Date" with "Last Status Change" uses Status Date; the other is unrecognised', () => {
+    const table: RawTable = {
+      headers: [...STANDARD_HEADERS, 'Last Status Change'],
+      rows: [{ rowNumber: 2, cells: ['Ana', 'ana@x.com', 'Plumber', 'Dana Wu', 'Offer Sent', '2026-11-10', '80', '2026-11-28'] }],
+    };
+    const analysis = analyse(table, AS_OF);
+    expect(row(analysis, 2).statusDate).toBe('2026-11-10');
+    expect(row(analysis, 2).outcome).toBe('stuck');
+    expect(analysis.columns.headings.statusDate).toBe('Status Date');
+    expect(analysis.columns.unrecognised).toEqual(['Last Status Change']);
+    expect(row(analysis, 2).extraColumns).toEqual({ 'Last Status Change': '2026-11-28' });
+    expect(warningCodes(analysis)).not.toContain('ambiguous_columns');
+  });
+
+  it('an exact "Status" wins over "Current Status"', () => {
+    const table: RawTable = {
+      headers: ['Current Status', ...STANDARD_HEADERS],
+      rows: [{ rowNumber: 2, cells: ['Hired', 'Ana', 'ana@x.com', 'Plumber', 'Dana Wu', 'Offer Sent', '2026-11-10', '80'] }],
+    };
+    const analysis = analyse(table, AS_OF);
+    expect(row(analysis, 2).status).toBe('Offer Sent');
+    expect(analysis.columns.headings.status).toBe('Status');
+    expect(analysis.columns.unrecognised).toEqual(['Current Status']);
+  });
+
+  it('two meaning matches for a required column and no exact heading: ExportError naming both headings', () => {
+    const table: RawTable = {
+      headers: ['Candidate Name', 'Hiring Manager', 'Status', 'Status Changed', 'Last Status Change'],
+      rows: [{ rowNumber: 2, cells: ['Ana', 'Dana Wu', 'Offer Sent', '2026-11-10', '2026-11-12'] }],
+    };
+    const message = exportErrorMessage(table);
+    expect(message).toContain('Status Changed');
+    expect(message).toContain('Last Status Change');
+  });
+
+  it('two meaning matches for Status ("Current Status", "Pipeline Stage"): ExportError naming both', () => {
+    const table: RawTable = {
+      headers: ['Candidate Name', 'Hiring Manager', 'Current Status', 'Pipeline Stage', 'Status Date'],
+      rows: [{ rowNumber: 2, cells: ['Ana', 'Dana Wu', 'Offer Sent', 'Offer', '2026-11-10'] }],
+    };
+    const message = exportErrorMessage(table);
+    expect(message).toContain('Current Status');
+    expect(message).toContain('Pipeline Stage');
+  });
+
+  it('two meaning matches for an optional column: ambiguous_columns warning, value treated as blank', () => {
+    const table: RawTable = {
+      headers: ['Candidate Name', 'Email', 'Job Title', 'Hiring Manager', 'Status', 'Status Date', 'Test Score', 'Assessment Result'],
+      rows: [{ rowNumber: 2, cells: ['Ana', 'ana@x.com', 'Plumber', 'Dana Wu', 'Offer Sent', '2026-11-10', '80', 'Pass'] }],
+    };
+    const analysis = analyse(table, AS_OF);
+    expect(warningCodes(analysis)).toContain('ambiguous_columns');
+    const warning = analysis.warnings.find((w) => w.code === 'ambiguous_columns');
+    expect(warning?.message).toContain('Test Score');
+    expect(warning?.message).toContain('Assessment Result');
+    expect(analysis.columns.missing).toContain('assessmentScore');
+    expect(analysis.columns.headings.assessmentScore).toBeUndefined();
+    expect(row(analysis, 2).assessmentScore).toBe('');
+    // A blank score at Offer Sent is a data problem; the row is still judged.
+    expect(row(analysis, 2).outcome).toBe('stuck');
+    expect(issueCodes(row(analysis, 2))).toEqual(['missing_assessment_score']);
+  });
+
+  it('an unrecognised heading keeps its values and is named in the existing warning', () => {
+    const table = withHeadings([person({ extra: { 'Candidate ID': 'C-17' } })], {}, [...STANDARD_HEADERS, 'Candidate ID']);
+    const analysis = analyse(table, AS_OF);
+    expect(analysis.columns.unrecognised).toEqual(['Candidate ID']);
+    expect(row(analysis, 2).extraColumns).toEqual({ 'Candidate ID': 'C-17' });
+    expect(warningCodes(analysis)).toContain('unrecognised_columns');
+  });
+
+  it('"Last Updated" is not a Status Date, so a file with it instead is not processed', () => {
+    const message = exportErrorMessage(withHeadings([person()], { 'Status Date': 'Last Updated' }));
+    expect(message).toContain('Status Date');
   });
 });
 
@@ -1916,7 +2294,7 @@ describe('warnings', () => {
   });
 
   it('missing_columns and unrecognised_columns together', () => {
-    const headers = ['Status', 'Status Date', 'Source'];
+    const headers = ['Candidate Name', 'Hiring Manager', 'Status', 'Status Date', 'Source'];
     const analysis = analyse(makeTable([person({ extra: { Source: 'x' } })], headers), AS_OF);
     expect(warningCodes(analysis)).toEqual(['missing_columns', 'short_coverage', 'unrecognised_columns']);
     expect(analysis.columns.unrecognised).toEqual(['Source']);
@@ -1954,7 +2332,7 @@ describe('warnings', () => {
   });
 
   it('gives every warning a plain-English message', () => {
-    const analysis = analyse(makeTable([], ['Status', 'Source']), AS_OF);
+    const analysis = analyse(makeTable([], ['Candidate Name', 'Hiring Manager', 'Status', 'Status Date', 'Source']), AS_OF);
     expect(analysis.warnings.length).toBeGreaterThan(0);
     for (const warning of analysis.warnings) expect(warning.message.trim().length).toBeGreaterThan(0);
   });

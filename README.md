@@ -75,9 +75,15 @@ Rows with no hiring manager appear only in your Please check list, so please fol
 
 A value that contains a comma but is not in quotation marks, such as the name `Lopez, Rosa`, splits into two values in a CSV file. The tool joins neighbouring values back together when exactly one way of doing so puts a valid email address, a recognised status and a readable status date in their columns. The row is then assessed as normal and named in the repaired-rows warning. If no single way works, the row is listed under Please check with all of its values. It is not assessed as stuck and is not listed for any hiring manager.
 
+#### Column headings
+
+The columns may be in any order. Status, Status Date, Hiring Manager and Candidate Name are required: if one of them is missing, the tool shows a message naming it and the headings it found, and produces no files. Email, Job Title and Assessment Score are optional: if one of them is missing, its value is treated as blank on every row, and the tool warns.
+
+Headings with other names are recognised by their meaning, without notice. For example, "Last Status Change" or "Status Updated" is read as Status Date, "Current Status" or "Pipeline Stage" as Status, "Manager" or "Hiring Mgr" as Hiring Manager, "Applicant" or "Full Name" as Candidate Name, "E-mail Address" as Email, "Position" as Job Title and "Test Score" as Assessment Score. "First Name" and "Last Name" (or "Given Name" and "Surname") are joined into the candidate name. A heading that does not mention status or stage, such as "Last Updated", is not read as Status Date, because it may record a different change. A heading that matches the standard name exactly is always used first. If two other headings could both be the same column, the tool does not guess: for a required column it shows a message naming them, and for an optional column it treats the value as blank and warns.
+
 #### Lines that are ignored
 
-Some lines are not candidate data and are ignored without notice: title or note lines above the column headings, a repeated line of column headings (for example where two exports were pasted together), and a title or totals line such as `Total: 47 candidates` (a line with no email, status or status date and at most one other value). These lines are not counted.
+Some lines are not candidate data and are ignored without notice: title or note lines above the line of column headings (the first line with a status heading and at least one other recognised heading), a repeated line of column headings (for example where two exports were pasted together), and a title or totals line such as `Total: 47 candidates` (a line with no email, status or status date and at most one other value). These lines are not counted.
 
 Statuses are matched ignoring capitalisation, spacing and punctuation. A status that differs by no more than two characters from exactly one active status is read as that status; for example, "Assessment Complete" is read as Assessment Completed. The closed statuses (Rejected, Hired and Withdrawn) must match exactly, so that a typing error can never close an application; for example, "Fired" is not read as Hired. A status that is not recognised, such as "Interview Invited" or "Fired", is listed under Please check.
 
@@ -90,20 +96,21 @@ Statuses are matched ignoring capitalisation, spacing and punctuation. A status 
 5. The email address and name together identify a candidate. The same email with a different job, or with a different name, is a separate application. Several rows with the same email, job and name are the history of one application, and the row with the latest status date is its current state.
 6. Rows without a hiring manager go to the office manager.
 7. The status describes the last step recorded, not necessarily what happened. The wording reports what the export shows.
-8. Only the Status column is essential. If another column is missing, its values are treated as blank, and the tool says so.
+8. Status, Status Date, Hiring Manager and Candidate Name are required columns; without one of them the file is not processed. If Email, Job Title or Assessment Score is missing, its value is treated as blank on every row, and the tool says so.
 
 ### Warnings
 
 | Warning | What to do |
 |---|---|
 | The file has a header row but no applicant rows. | Export the applicants again. |
-| Some expected columns are missing. | Check the export settings in Discovered. Missing values are treated as blank. |
+| Some optional columns (Email, Job Title, Assessment Score) are missing. | Check the export settings in Discovered. Missing values are treated as blank. |
+| Two headings could each be the same optional column. | Check the export settings in Discovered. The tool does not guess, so the value is treated as blank. |
 | The file has columns the tool does not use. | No action is needed. They do not affect the results. |
 | The newest status date is more than 7 days old. | Check that the file is this week's export and that the as-of date is correct. |
 | No status date is more than 7 days old. | The export may contain only recent applicants. Candidates who have waited longer may be missing. |
 | Some rows contained a quote mark that did not follow the CSV format, or had more values than there are column headings. | The tool read the quote marks as ordinary text, or joined neighbouring values, so that no rows were lost. The warning names the rows; please check their values in Discovered. |
 
-If the file is empty, is not a CSV or Excel file, or has no Status column, the tool shows a message and produces no files.
+If the file is empty, is not a CSV or Excel file, or a required column is missing or cannot be told apart from another heading, the tool shows a message and produces no files.
 
 ## Part 2: For developers and reviewers
 
@@ -129,6 +136,7 @@ The agreed business rules are in `docs/definition-of-done.md`.
 | `src/core/wording.ts` | Agreed reason and next-action wording. |
 | `src/core/read.ts` | Reading CSV (own RFC 4180 parser, which repairs stray quote marks) and Excel (SheetJS) into a table of text. |
 | `src/core/dates.ts` | Reading Status Date cells and counting calendar days in UTC. |
+| `src/core/headings.ts` | Recognising column headings, exactly or by their meaning. |
 | `src/core/rules.ts` | Column matching, status matching, duplicates, rows for the same application, data problems, stuck rules, manager grouping and warnings. |
 | `src/core/render.ts` | Manager report, office manager report, email text and `.eml` drafts. |
 | `src/core/download.ts` | Output file names and the zip archive (JSZip). |

@@ -54,6 +54,12 @@ export const COLUMNS = {
 
 export type ColumnKey = keyof typeof COLUMNS;
 
+/**
+ * Columns without which the file is not processed (ExportError). The other
+ * columns are optional: when absent they are treated as blank, with a warning.
+ */
+export const REQUIRED_COLUMNS: readonly ColumnKey[] = ['status', 'statusDate', 'hiringManager', 'candidateName'];
+
 /** One data row as read from the export. */
 export interface RawRow {
   /** Row number as the office manager sees it in Excel. The header is row 1. */
@@ -192,8 +198,13 @@ export interface ManagerReport {
 export type WarningCode =
   /** The file has a header row but no data rows. */
   | 'no_rows'
-  /** One or more expected columns are absent. Their values are treated as blank. */
+  /** One or more optional columns are absent. Their values are treated as blank. */
   | 'missing_columns'
+  /**
+   * Two or more headings match the same optional column by meaning and none
+   * matches exactly. The column is treated as blank; the message names them.
+   */
+  | 'ambiguous_columns'
   /** The file has columns the tool does not use. Their values are kept. */
   | 'unrecognised_columns'
   /** The newest status date is more than 7 days before the as-of date. */
@@ -218,8 +229,18 @@ export interface Analysis {
   /** Number of data rows read from the file. Equals the sum of counts. */
   totalRows: number;
   columns: {
-    /** Expected columns that were not found. */
+    /**
+     * Optional columns that were not found, or were ambiguous, and are
+     * treated as blank. Required columns never appear here: a missing
+     * required column stops the file with ExportError.
+     */
     missing: ColumnKey[];
+    /**
+     * The heading used for each column found, as written in the file. A
+     * candidate name built from two headings is shown as "First Name + Last
+     * Name" (the two headings joined by " + "). Not shown to the user.
+     */
+    headings: Partial<Record<ColumnKey, string>>;
     /** Headers the tool does not use. */
     unrecognised: string[];
   };

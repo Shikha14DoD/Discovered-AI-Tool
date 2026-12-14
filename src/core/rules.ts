@@ -2,12 +2,14 @@
 
 import { daysBetween, formatLongDate, isIsoDate, parseStatusDate } from './dates';
 import { ExportError } from './errors';
+import { chooseColumns } from './headings';
 import { collapseSpaces, comparisonKey, isBlank } from './text';
 import {
   ACTIVE_STATUSES,
   ALWAYS_STUCK_STATUSES,
   CLOSED_STATUSES,
   COLUMNS,
+  REQUIRED_COLUMNS,
   SCORE_EXPECTED_STATUSES,
   STUCK_AFTER_DAYS,
   type ActiveStatus,
@@ -25,10 +27,14 @@ import {
 } from './types';
 import { STATUS_WORDING, formatDays } from './wording';
 
+/** Recognises one column heading; see recogniseHeading in index.ts. */
+export { recogniseHeading } from './headings';
+
 /** Exports older or newer than this many days trigger the coverage warnings. */
 const COVERAGE_DAYS = 7;
 
 const COLUMN_KEYS = Object.keys(COLUMNS) as ColumnKey[];
+const REQUIRED_SET = new Set<ColumnKey>(REQUIRED_COLUMNS);
 
 /** A status is corrected only when it has at least this many letters. */
 const MIN_LETTERS_TO_CORRECT = 5;
@@ -113,26 +119,43 @@ function issue(code: IssueCode, message: string): Issue {
 interface ColumnLayout {
   /** Index of each known column in the row's cells, when present. */
   index: Partial<Record<ColumnKey, number>>;
+  /** For a candidate name built from a first-name and a last-name column: their indexes. */
+  nameParts: { first: number; last: number } | null;
+  /** Optional columns that are absent or ambiguous; their values are treated as blank. */
   missing: ColumnKey[];
+  /** Required columns that are absent. */
+  missingRequired: ColumnKey[];
+  /** Columns with two or more headings by meaning and none exact, with those headings. */
+  ambiguous: { key: ColumnKey; headings: string[] }[];
+  /** The heading used for each column found, as written in the file. */
+  headings: Partial<Record<ColumnKey, string>>;
   /** Columns the tool does not use: their display name and index. */
   extras: { name: string; index: number }[];
 }
 
 function layoutColumns(table: RawTable): ColumnLayout {
-  const byKey = new Map<string, ColumnKey>(COLUMN_KEYS.map((k) => [comparisonKey(COLUMNS[k]), k]));
-  const index: Partial<Record<ColumnKey, number>> = {};
+  const choice = chooseColumns(table.headers);
+  const heading = (i: number): string => collapseSpaces(table.headers[i] ?? '');
+  const used = new Set<number>(Object.values(choice.index));
+  if (choice.nameParts) {
+    used.add(choice.nameParts.first);
+    used.add(choice.nameParts.last);
+  }
+
+  const headings: Partial<Record<ColumnKey, string>> = {};
+  for (const key of COLUMN_KEYS) {
+    const i = choice.index[key];
+    if (i !== undefined) headings[key] = heading(i);
+  }
+  if (choice.nameParts) headings.candidateName = `${heading(choice.nameParts.first)} + ${heading(choice.nameParts.last)}`;
+
   const extras: { name: string; index: number }[] = [];
   const usedNames = new Set<string>();
-
   let width = table.headers.length;
   for (const row of table.rows) if (row.cells.length > width) width = row.cells.length;
   for (let i = 0; i < width; i++) {
-    const header = collapseSpaces(table.headers[i] ?? '');
-    const key = byKey.get(header.toLowerCase());
-    if (key !== undefined && index[key] === undefined) {
-      index[key] = i;
-      continue;
-    }
+    if (used.has(i)) continue;
+    const header = heading(i);
     // An unnamed column is kept only when some row has a value in it.
     if (header === '' && table.rows.every((r) => isBlank(r.cells[i] ?? ''))) continue;
     let name = header === '' ? `Unnamed column ${i + 1}` : header;
@@ -145,8 +168,63 @@ function layoutColumns(table: RawTable): ColumnLayout {
     extras.push({ name, index: i });
   }
 
-  const missing = COLUMN_KEYS.filter((k) => index[k] === undefined);
-  return { index, missing, extras };
+  const found = (k: ColumnKey): boolean => choice.index[k] !== undefined || (k === 'candidateName' && choice.nameParts !== null);
+  const isRequired = (k: ColumnKey): boolean => REQUIRED_SET.has(k);
+  const ambiguous = COLUMN_KEYS.filter((k) => choice.ambiguous[k] !== undefined).map((key) => ({
+    key,
+    headings: (choice.ambiguous[key] ?? []).map(heading),
+  }));
+  return {
+    index: choice.index,
+    nameParts: choice.nameParts,
+    missing: COLUMN_KEYS.filter((k) => !isRequired(k) && !found(k)),
+    missingRequired: REQUIRED_COLUMNS.filter((k) => !found(k) && choice.ambiguous[k] === undefined),
+    ambiguous,
+    headings,
+    extras,
+  };
+}
+
+/** "A", "A and B", "A, B and C". */
+function listItems(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? '';
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+const quoted = (text: string): string => `"${text}"`;
+
+/**
+ * Stops the file when a required column is missing or ambiguous. The
+ * message names each such column and the headings found, so that the office
+ * manager can check the export.
+ */
+function checkRequiredColumns(layout: ColumnLayout, headers: string[]): void {
+  const sentences: string[] = [];
+  const missing = layout.missingRequired;
+  if (missing.length > 0) {
+    const names = listItems(missing.map((k) => quoted(COLUMNS[k])));
+    const one = missing.length === 1;
+    sentences.push(
+      `The file has no ${names} ${plural(missing.length, 'column', 'columns')}. The tool needs ${one ? 'this column' : 'these columns'} to prepare the reports, so the file cannot be processed.`,
+    );
+  }
+  for (const { key, headings } of layout.ambiguous) {
+    if (!REQUIRED_SET.has(key)) continue;
+    sentences.push(
+      `The headings ${listItems(headings.map(quoted))} could each be the ${quoted(COLUMNS[key])} column, so the tool cannot tell which one to use and the file cannot be processed.`,
+    );
+  }
+  if (sentences.length === 0) return;
+  const found = headers.map((h) => collapseSpaces(h)).filter((h) => h !== '');
+  sentences.push(
+    found.length === 0
+      ? 'The first row of the file has no column headings.'
+      : `The column headings in the file are: ${listItems(found.map(quoted))}.`,
+  );
+  sentences.push(
+    'Please check that you selected the applicant export from Discovered and that its first row contains the column names.',
+  );
+  throw new ExportError(sentences.join(' '));
 }
 
 // ---------------------------------------------------------------- lines and alignment
@@ -254,6 +332,11 @@ function isMisaligned(app: Application): boolean {
 
 function readRow(cells: string[], layout: ColumnLayout, rowNumber: number, asOf: string): Application {
   const get = (key: ColumnKey): string => {
+    if (key === 'candidateName' && layout.nameParts) {
+      // First name first, joined by a space; a blank part is left out.
+      const { first, last } = layout.nameParts;
+      return [cells[first] ?? '', cells[last] ?? ''].map((c) => c.trim()).filter((c) => c !== '').join(' ');
+    }
     const i = layout.index[key];
     return i === undefined ? '' : (cells[i] ?? '').trim();
   };
@@ -512,11 +595,19 @@ function buildWarnings(
       message: 'The file has a header row but no applicant rows, so there is nothing to report.',
     });
   }
-  if (layout.missing.length > 0) {
-    const names = layout.missing.map(COLUMN_LABEL).join(', ');
+  const absent = layout.missing.filter((k) => !layout.ambiguous.some((a) => a.key === k));
+  if (absent.length > 0) {
+    const names = absent.map(COLUMN_LABEL).join(', ');
     warnings.push({
       code: 'missing_columns',
-      message: `The file has no ${plural(layout.missing.length, 'column', 'columns')} named ${names}. ${plural(layout.missing.length, 'This value is', 'These values are')} treated as blank on every row.`,
+      message: `The file has no ${plural(absent.length, 'column', 'columns')} named ${names}. ${plural(absent.length, 'This value is', 'These values are')} treated as blank on every row.`,
+    });
+  }
+  for (const { key, headings } of layout.ambiguous) {
+    if (REQUIRED_SET.has(key)) continue;
+    warnings.push({
+      code: 'ambiguous_columns',
+      message: `The headings ${listItems(headings.map(quoted))} could each be the ${COLUMN_LABEL(key)} column, so the tool cannot tell which one to use. This value is treated as blank on every row.`,
     });
   }
   if (layout.extras.length > 0) {
@@ -593,11 +684,7 @@ export function analyse(table: RawTable, asOf: string): Analysis {
     throw new Error(`The as-of date must be a real date written as YYYY-MM-DD, not "${asOf}".`);
   }
   const headerLayout = layoutColumns({ headers: table.headers, rows: [] });
-  if (headerLayout.index.status === undefined) {
-    throw new ExportError(
-      'The file has no "Status" column, so the tool cannot tell which candidates are stuck. Please check that you selected the applicant export from Discovered and that its first row contains the column names.',
-    );
-  }
+  checkRequiredColumns(headerLayout, table.headers);
 
   // Lines that are not candidate data are ignored. Rows with more values
   // than headers are lined up by merging values, or set aside for checking.
@@ -687,7 +774,11 @@ export function analyse(table: RawTable, asOf: string): Analysis {
   return {
     asOf,
     totalRows: applications.length,
-    columns: { missing: layout.missing, unrecognised: layout.extras.map((e) => e.name) },
+    columns: {
+      missing: layout.missing,
+      headings: layout.headings,
+      unrecognised: layout.extras.map((e) => e.name),
+    },
     applications,
     ignoredRows: [...ignored].sort((a, b) => a - b),
     managerReports: buildManagerReports(applications),

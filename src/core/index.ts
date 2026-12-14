@@ -5,6 +5,7 @@
 
 import type {
   Analysis,
+  ColumnKey,
   DateParseResult,
   KnownStatus,
   ManagerReport,
@@ -38,10 +39,11 @@ export { ExportError } from './errors';
  *   the lines after it. Repaired rows are listed in repairedRows.
  * - Leaves out completely blank lines, while keeping the row numbers of
  *   the remaining rows as they appear in the file.
- * - The header is the first line containing a "Status" column heading
- *   (ignoring capitalisation and spacing). Lines above it are titles or
- *   notes: they are left out and listed in ignoredRows. If no line has a
- *   Status heading, the first non-blank line is the header.
+ * - The header is the first line containing a heading recognised as Status
+ *   (see recogniseHeading) and at least one other recognised heading. Lines
+ *   above it are titles or notes: they are left out and listed in
+ *   ignoredRows. If no line qualifies, the first non-blank line is the
+ *   header.
  * - Throws ExportError when the text is empty or contains only blank lines.
  */
 export function readCsv(text: string): RawTable {
@@ -102,9 +104,17 @@ export function normaliseStatus(text: string): KnownStatus | null {
 /**
  * Applies the rules in docs/definition-of-done.md to every row.
  *
- * Columns are matched by header name, ignoring capitalisation, extra
- * spaces and column order. asOf is the as-of date, as ISO
- * text. Throws ExportError when there is no Status column.
+ * Columns are matched by heading, in any order: an exact heading first,
+ * otherwise by meaning (see recogniseHeading). "First Name" and "Last
+ * Name" (or "Given Name" and "Surname" / "Family Name") together form
+ * Candidate Name, first name first, joined by a space. If no heading is
+ * exact and two or more headings mean the same column, a required column
+ * (REQUIRED_COLUMNS) throws ExportError naming those headings, and an
+ * optional column is treated as blank with the ambiguous_columns warning.
+ * Throws ExportError naming every missing required column and listing the
+ * headings found. A missing optional column gives the missing_columns
+ * warning. Matching by meaning is silent. asOf is the as-of date, as ISO
+ * text.
  *
  * Lines that are not candidate data are ignored and listed in
  * Analysis.ignoredRows, together with the reader's ignoredRows: a repeated
@@ -120,6 +130,35 @@ export function normaliseStatus(text: string): KnownStatus | null {
  */
 export function analyse(table: RawTable, asOf: string): Analysis {
   return rules.analyse(table, asOf);
+}
+
+/**
+ * Recognises one column heading. Headings are compared ignoring
+ * capitalisation, spacing and punctuation. Returns the column whose standard
+ * name equals the heading (exact: true). Otherwise the heading is split into
+ * whole words ("e-mail" counts as the word "email") and these steps are
+ * tried in order; the first that applies decides (exact: false):
+ * 1. contains "email" or "mail": email, unless it also contains "manager",
+ *    "mgr" or "recruiter", in which case null;
+ * 2. contains any of id, number, no, phone, mobile, address, location,
+ *    city, country, source, note, notes, comment, comments, link, url: null;
+ * 3. contains "status" or "stage" and a date word (date, changed, change,
+ *    updated, update, since, modified, time, entered): statusDate;
+ * 4. contains "date": null (for example "Applied Date");
+ * 5. contains "status" or "stage": status;
+ * 6. contains "manager" or "mgr", or the words "hiring lead": hiringManager;
+ * 7. contains "score", "result", "grade", "rating" or "points":
+ *    assessmentScore;
+ * 8. contains "job", "position", "role", "vacancy", "opening" or
+ *    "requisition": jobTitle;
+ * 9. contains "name", "candidate" or "applicant": candidateName;
+ * 10. otherwise null.
+ * So "Last Updated" is not Status Date (it does not mention status or
+ * stage), "Hiring Manager Email" and "Candidate ID" are not recognised, and
+ * "Manager Name" is hiringManager.
+ */
+export function recogniseHeading(heading: string): { column: ColumnKey; exact: boolean } | null {
+  return rules.recogniseHeading(heading);
 }
 
 /** The manager report as a complete, self-contained HTML document. */
