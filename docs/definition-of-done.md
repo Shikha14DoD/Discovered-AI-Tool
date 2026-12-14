@@ -43,10 +43,40 @@ Robustness:
 ## Lines that are not candidate data
 
 (Decided after the robustness challenge.) These lines are ignored without notice: they are not counted, not listed and not sent to Please check.
-- **Lines above the header.** The header is the first line that contains a "Status" column heading; any title or note lines above it are ignored.
+- **Lines above the header.** The header is the first line that contains a heading recognised as Status and at least one other recognised heading (see "Column headings"); any title or note lines above it are ignored.
 - **A repeated header** in the middle of the file, for example where two exports were pasted together: a line whose values are the column headings.
 - **A title, note or totals line**, for example `Total: 47 candidates`: a line with no email, no status and no status date, and at most one other value.
 - It must work for any export with these columns, not only the sample file.
+
+## Column headings
+
+(Decided after the robustness challenge.) Exports may name the columns differently, for example "Last Status Change" instead of "Status Date". The tool recognises a heading by its meaning, without notice.
+
+**Required columns.** Status, Status Date, Hiring Manager and Candidate Name are required. If no heading matches one of them, the file is not processed: the tool shows a clear message naming each missing column and the headings it found. Email, Job Title and Assessment Score are optional: if no heading matches one of them, its value is treated as blank on every row, and the tool warns.
+
+**How a heading is matched.** Headings are compared ignoring capitalisation, spacing and punctuation.
+1. A heading equal to the standard name (for example "Status Date") is an exact match.
+2. Otherwise the heading is read by its words. The first rule that applies decides:
+
+| Step | The heading contains | Read as | Examples |
+|---|---|---|---|
+| 1 | "email" or "mail" (and not "manager", "mgr" or "recruiter", in which case it is not used) | Email | Email Address, E-mail, Candidate Email |
+| 2 | id, number, no, phone, mobile, address, location, city, country, source, note(s), comment(s), link or url | not used | Candidate ID, Phone Number, Status Notes |
+| 3 | "status" or "stage" together with a date word: date, changed, change, updated, update, since, modified, time, entered | Status Date | Last Status Change, Status Updated, Date of Status, Stage Date |
+| 4 | "date" | not used | Applied Date |
+| 5 | "status" or "stage" | Status | Current Status, Application Status, Pipeline Stage |
+| 6 | "manager" or "mgr", or "hiring lead" | Hiring Manager | Manager, Hiring Mgr, Manager Name |
+| 7 | "score", "result", "grade", "rating" or "points" | Assessment Score | Score, Test Score, Assessment Result |
+| 8 | "job", "position", "role", "vacancy", "opening" or "requisition" | Job Title | Job, Position, Role Applied For |
+| 9 | "name", "candidate" or "applicant" | Candidate Name | Name, Full Name, Applicant |
+
+3. A heading that fits none of these is an unused column: its values are kept and the existing warning names it.
+4. Headings that do not mention status or stage, such as "Last Updated", are **not** read as Status Date, because they may record a different change.
+5. **First and last name.** Two headings such as "First Name" and "Last Name" (or "Given Name" and "Surname" / "Family Name") are combined into Candidate Name, first name first.
+
+**Two headings for one column.** An exact match always wins. If no heading is exact and two or more headings match the same column by meaning, a required column stops the file with a message naming those headings; an optional column is treated as blank, with a warning naming the headings.
+
+**Finding the header line.** The header is the first line that contains a heading recognised as Status and at least one other recognised heading. This prevents a title line such as "Application status report" from being read as the header.
 
 ## What "stuck" means
 
@@ -111,7 +141,7 @@ Closed and superseded rows are not checked for data problems, because no action 
 5. **Email and name together identify a candidate.** The same email with a different job, or with a different name, is a separate application. Several rows with the same email, job and name are the history of one application, and the row with the latest status date is its current state.
 6. **Rows without a hiring manager go to the office manager.**
 7. **The status describes the last recorded step, not what actually happened.** The wording reports what the export shows: for example, "status not moved on" rather than "nobody called".
-8. **Only the Status column is essential.** If any other column is missing, its value is treated as blank on every row, and the tool says so.
+8. **Status, Status Date, Hiring Manager and Candidate Name are required columns** (revised after the robustness challenge). Without one of them the file is not processed. If Email, Job Title or Assessment Score is missing, its value is treated as blank on every row, and the tool says so.
 9. **A hiring manager whose candidates need no action still receives a manager report and an email draft stating this**, so that they know the check took place.
 
 ## Questions for the customer
