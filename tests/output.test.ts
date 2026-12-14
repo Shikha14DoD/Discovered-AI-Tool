@@ -67,6 +67,23 @@ function emlBody(eml: string): string {
   return decodePart(headers, body);
 }
 
+/** The visible text of an HTML document: tags removed, entities for spaces and & decoded, spaces collapsed. */
+function visibleText(html: string): string {
+  return html
+    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;|&#160;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ');
+}
+
+/** The text from 200 characters before to 300 characters after the last mention of `needle`. */
+function textNear(text: string, needle: string): string {
+  const at = text.lastIndexOf(needle);
+  if (at < 0) return '';
+  return text.slice(Math.max(0, at - 200), at + needle.length + 300);
+}
+
 function expectDaysShown(html: string, app: Application): void {
   const days = app.daysInStatus;
   const shown =
@@ -188,7 +205,7 @@ describe('office manager report HTML', () => {
   it('lists every Please check row with its problems, including rows without a manager', () => {
     const a = sample();
     const html = renderOfficeManagerReportHtml(a);
-    expect(a.needsCheck).toHaveLength(21);
+    expect(a.needsCheck).toHaveLength(17);
     for (const app of a.needsCheck) {
       expect(htmlContainsText(html, app.candidateName), `row ${app.rowNumber}`).toBe(true);
       for (const issue of app.issues) {
@@ -207,6 +224,91 @@ describe('office manager report HTML', () => {
     expect(a.warnings.length).toBeGreaterThan(0);
     const html = renderOfficeManagerReportHtml(a);
     for (const warning of a.warnings) expect(htmlContainsText(html, warning.message), warning.code).toBe(true);
+  });
+
+  it('shows the repaired_rows warning', () => {
+    const table = makeTable([person({ status: 'Assessment Completed' })]);
+    const a = analyse({ ...table, repairedRows: [2] }, AS_OF);
+    const warning = a.warnings.find((w) => w.code === 'repaired_rows');
+    expect(warning).toBeDefined();
+    expect(htmlContainsText(renderOfficeManagerReportHtml(a), warning?.message ?? '<missing>')).toBe(true);
+  });
+
+  it('lists the sample superseded rows with the rows that replaced them', () => {
+    const a = sample();
+    const text = visibleText(renderOfficeManagerReportHtml(a));
+    // Tara Reyes appears only as superseded row 25, replaced by row 24 (not yet stuck, no issue).
+    expect(textNear(text, 'Tara Reyes')).toMatch(/\b25\b/);
+    expect(textNear(text, 'Tara Reyes')).toMatch(/\b24\b/);
+    expect(text).toMatch(/superseded|replaced/i);
+  });
+});
+
+describe('office manager report: superseded rows', () => {
+  // Rows 2 to 26. Sam Old's row 3 is replaced by row 26; Uma Prior's rows 4 and 5
+  // are replaced by row 6. The other rows are separate, not-yet-stuck candidates.
+  const build = (): Analysis => {
+    const rows = [
+      person({ candidateName: 'Fill Er', statusDate: '2026-11-29' }), // 2
+      person({
+        candidateName: 'Sam Old',
+        email: 'sam.old@example.com',
+        status: 'Assessment Completed',
+        statusDate: '2026-11-10',
+      }), // 3
+      person({ candidateName: 'Uma Prior', email: 'uma@example.com', status: 'New candidate', statusDate: '2026-11-01' }), // 4
+      person({ candidateName: 'Uma Prior', email: 'uma@example.com', status: 'Send Assessment', statusDate: '2026-11-05' }), // 5
+      person({ candidateName: 'Uma Prior', email: 'uma@example.com', status: 'Hired', statusDate: '2026-11-21' }), // 6
+    ];
+    while (rows.length < 24) rows.push(person({ statusDate: '2026-11-29' }));
+    rows.push(person({ candidateName: 'Sam Old', email: 'sam.old@example.com', status: 'Rejected', statusDate: '2026-11-20' })); // 26
+    return analyse(makeTable(rows), AS_OF);
+  };
+
+  it('the analysis is as the rules say: rows 3, 4 and 5 superseded', () => {
+    const a = build();
+    expect(a.totalRows).toBe(25);
+    expect(a.counts.superseded).toBe(3);
+    expect(a.applications.filter((x) => x.outcome === 'superseded').map((x) => [x.rowNumber, x.supersededByRow])).toEqual([
+      [3, 26],
+      [4, 6],
+      [5, 6],
+    ]);
+  });
+
+  it('lists each superseded row with the row that replaced it', () => {
+    const a = build();
+    const text = visibleText(renderOfficeManagerReportHtml(a));
+    expect(text).toMatch(/superseded|replaced/i);
+    expect(textNear(text, 'Sam Old')).toMatch(/\b26\b/);
+    expect(textNear(text, 'Uma Prior')).toMatch(/\b6\b/);
+  });
+
+  it('includes the superseded outcome in the row count', () => {
+    const a = build();
+    const text = visibleText(renderOfficeManagerReportHtml(a));
+    expect(text).toMatch(/\b25\b/);
+    // The count of 3 superseded rows is shown next to its label.
+    expect(text).toMatch(/(superseded|replaced)[^0-9]{0,80}\b3\b|\b3\b[^0-9]{0,80}(superseded|replaced)/i);
+  });
+
+  it('superseded candidates are on no manager report or email', () => {
+    const a = build();
+    for (const report of a.managerReports) {
+      const html = renderManagerReportHtml(report, a);
+      const text = renderEmailText(report, a);
+      for (const name of ['Sam Old', 'Uma Prior']) {
+        expect(html, `${report.manager}: ${name}`).not.toContain(name);
+        expect(text, `${report.manager}: ${name}`).not.toContain(name);
+      }
+    }
+  });
+
+  it('a sample manager report does not show the superseded Tara Reyes', () => {
+    const a = sample();
+    const mike = reportFor(a, 'Mike Torres');
+    expect(renderManagerReportHtml(mike, a)).not.toContain('Tara Reyes');
+    expect(renderEmailText(mike, a)).not.toContain('Tara Reyes');
   });
 });
 

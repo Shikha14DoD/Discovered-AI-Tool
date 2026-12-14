@@ -97,10 +97,16 @@ export function localToday(now: Date = new Date()): string {
 // An optional time of day after a date, for example "09:30" or "T09:30:00Z".
 const TIME_SUFFIX = String.raw`(?:[T\s]+\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:[AaPp][Mm])?\s*(?:Z|[+-]\d{2}:?\d{2})?)?`;
 
-const ISO_RE = new RegExp(String.raw`^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})${TIME_SUFFIX}$`);
-const SLASHED_RE = new RegExp(String.raw`^(\d{1,2})/(\d{1,2})/(\d{4})${TIME_SUFFIX}$`);
-const DAY_MONTH_NAME_RE = /^(\d{1,2})(?:st|nd|rd|th)?[\s-]+([A-Za-z]+)\.?,?[\s-]+(\d{4})$/;
-const MONTH_NAME_DAY_RE = /^([A-Za-z]+)\.?[\s-]+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/;
+// Numeric dates with "/", "-" or "." between the parts. Year first: year,
+// month, day. Year last: two parts and a 4-digit or 2-digit year.
+const YEAR_FIRST_RE = new RegExp(String.raw`^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})${TIME_SUFFIX}$`);
+const YEAR_LAST_RE = new RegExp(String.raw`^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})${TIME_SUFFIX}$`);
+const DAY_MONTH_NAME_RE = new RegExp(
+  String.raw`^(\d{1,2})(?:st|nd|rd|th)?[\s-]+([A-Za-z]+)\.?,?[\s-]+(\d{4})${TIME_SUFFIX}$`,
+);
+const MONTH_NAME_DAY_RE = new RegExp(
+  String.raw`^([A-Za-z]+)\.?[\s-]+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})${TIME_SUFFIX}$`,
+);
 
 function fromParts(year: number, month: number, day: number, text: string): DateParseResult {
   return isRealDate(year, month, day)
@@ -111,26 +117,29 @@ function fromParts(year: number, month: number, day: number, text: string): Date
 /**
  * Reads one Status Date cell.
  *
- * Accepts "2026-11-10", "12 Nov 2026" (full month names too) and
- * "11/12/2026", which is read month first (US). A slashed date that is
- * valid only day first, such as "25/11/2026", is reported as day_first.
- * Impossible dates, such as "02/30/2026", are invalid. Surrounding spaces
- * are ignored.
+ * Accepts every common form, including "2026-11-10", "2026/11/10",
+ * "12 Nov 2026", "Nov 12, 2026", "11/12/2026", "11-12-2026", "11.12.2026"
+ * and "11/02/26", with or without a time after the date. Each date is read
+ * on its own: a date that can be read two ways is read month first (US); a
+ * date valid only day first, such as "25/11/2026", is read day first. A
+ * two-digit year is read as 20xx. Impossible dates, such as "02/30/2026",
+ * are invalid. Surrounding spaces are ignored.
  */
 export function parseStatusDate(text: string): DateParseResult {
-  const trimmed = text.replace(/[\s ​﻿]+/g, ' ').trim();
+  const trimmed = text.replace(/[\s\u00a0\u200b\ufeff]+/g, ' ').trim();
   if (trimmed === '') return { kind: 'blank' };
 
-  let m = ISO_RE.exec(trimmed);
+  let m = YEAR_FIRST_RE.exec(trimmed);
   if (m) return fromParts(Number(m[1]), Number(m[2]), Number(m[3]), trimmed);
 
-  m = SLASHED_RE.exec(trimmed);
+  m = YEAR_LAST_RE.exec(trimmed);
   if (m) {
     const first = Number(m[1]);
     const second = Number(m[2]);
-    const year = Number(m[3]);
+    const yearText = m[3] ?? '';
+    const year = yearText.length === 2 ? 2000 + Number(yearText) : Number(yearText);
     if (isRealDate(year, first, second)) return { kind: 'valid', date: toIso(year, first, second) };
-    if (isRealDate(year, second, first)) return { kind: 'day_first', text: trimmed };
+    if (isRealDate(year, second, first)) return { kind: 'valid', date: toIso(year, second, first) };
     return { kind: 'invalid', text: trimmed };
   }
 

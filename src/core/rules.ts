@@ -30,19 +30,55 @@ const COVERAGE_DAYS = 7;
 
 const COLUMN_KEYS = Object.keys(COLUMNS) as ColumnKey[];
 
+/** A status is corrected only when it has at least this many letters. */
+const MIN_LETTERS_TO_CORRECT = 5;
+/** A status is corrected only when it is this many characters or fewer from one active status. */
+const MAX_STATUS_DISTANCE = 2;
+
+/** Status text reduced to lower-case letters, so that spacing and punctuation are ignored. */
+function statusKey(text: string): string {
+  return text.toLowerCase().replace(/[^\p{L}]+/gu, '');
+}
+
 const STATUS_BY_KEY = new Map<string, KnownStatus>(
-  [...ACTIVE_STATUSES, ...CLOSED_STATUSES].map((s) => [comparisonKey(s), s]),
+  [...ACTIVE_STATUSES, ...CLOSED_STATUSES].map((s) => [statusKey(s), s]),
 );
+/** Only active statuses are corrected, so that a typo never closes an application. */
+const ACTIVE_BY_KEY = new Map<string, ActiveStatus>(ACTIVE_STATUSES.map((s) => [statusKey(s), s]));
 const CLOSED_SET = new Set<KnownStatus>(CLOSED_STATUSES);
 const ALWAYS_STUCK_SET = new Set<KnownStatus>(ALWAYS_STUCK_STATUSES);
 const SCORE_EXPECTED_SET = new Set<KnownStatus>(SCORE_EXPECTED_STATUSES);
 
+/** Number of single-character insertions, deletions and substitutions that turn one text into the other. */
+function levenshtein(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      current[j] = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + cost);
+    }
+    previous = current;
+  }
+  return previous[b.length]!;
+}
+
 /**
- * Matches status text to a known status, ignoring capitalisation and extra
- * spaces. Returns null for a blank or unrecognised status.
+ * Matches status text to a known status, ignoring capitalisation, spacing
+ * and punctuation. A status within two characters of exactly one active
+ * status is read as that status (for example "Assessment Complete" is
+ * Assessment Completed). Closed statuses (Rejected, Hired, Withdrawn) must
+ * match exactly, so a typo never closes an application ("Fired" is not
+ * Hired). Returns null for a blank or unrecognised status.
  */
 export function normaliseStatus(text: string): KnownStatus | null {
-  return STATUS_BY_KEY.get(comparisonKey(text)) ?? null;
+  const key = statusKey(text);
+  if (key === '') return null;
+  const exact = STATUS_BY_KEY.get(key);
+  if (exact !== undefined) return exact;
+  if (key.length < MIN_LETTERS_TO_CORRECT) return null;
+  const close = [...ACTIVE_BY_KEY].filter(([known]) => levenshtein(key, known) <= MAX_STATUS_DISTANCE);
+  return close.length === 1 ? close[0]![1] : null;
 }
 
 function isClosed(status: KnownStatus | null): boolean {
@@ -146,6 +182,7 @@ function readRow(cells: string[], layout: ColumnLayout, rowNumber: number, asOf:
     nextAction: null,
     issues: [],
     duplicateOfRow: null,
+    supersededByRow: null,
     conflictsWithRows: [],
   };
 }
@@ -195,14 +232,6 @@ function rowIssues(app: Application, asOf: string): Issue[] {
     case 'invalid':
       issues.push(issue('invalid_status_date', `The status date "${parsed.text}" cannot be read as a date.`));
       break;
-    case 'day_first':
-      issues.push(
-        issue(
-          'day_first_status_date',
-          `The status date "${parsed.text}" is a real date only if read day first. Dates with slashes are read month first (US), so the date has not been used.`,
-        ),
-      );
-      break;
     case 'valid':
       if (app.statusDate === null) {
         issues.push(
@@ -240,6 +269,71 @@ function applyStuckRule(app: Application): boolean {
   app.reason = wording.reason(app.daysInStatus);
   app.nextAction = wording.nextAction;
   return true;
+}
+
+// ---------------------------------------------------------------- same application
+
+interface Conflict {
+  /** The other rows in the group, by row number. */
+  rows: number[];
+  /** True when the latest status date is shared; false when a row has no usable status date. */
+  sharedLatestDate: boolean;
+}
+
+function conflictMessage(conflict: Conflict): string {
+  const cause = conflict.sharedLatestDate
+    ? 'the latest status date appears on more than one row'
+    : 'not every one of these rows has a usable status date';
+  return `The same email address and job title appear on ${listRows(conflict.rows)} with different details. The tool cannot tell which row is current, because ${cause}. Please check which row is correct.`;
+}
+
+/**
+ * Groups rows with the same email and job title (rows with a blank email or
+ * job title are left out). In each group of two or more, when every row has
+ * a usable status date and one row has the latest date, the other rows are
+ * marked superseded by it. Otherwise each active row in the group is
+ * returned with the rows it conflicts with.
+ */
+function resolveSameApplicationRows(apps: Application[]): Map<Application, Conflict> {
+  const groups = new Map<string, Application[]>();
+  for (const app of apps) {
+    if (isBlank(app.email) || isBlank(app.jobTitle)) continue;
+    const key = `${comparisonKey(app.email)}\u0000${comparisonKey(app.jobTitle)}`;
+    const group = groups.get(key);
+    if (group) group.push(app);
+    else groups.set(key, [app]);
+  }
+
+  const conflicts = new Map<Application, Conflict>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    // statusDate is set only for a valid date that is not after the as-of date.
+    const dated = group.every((a) => a.statusDate !== null);
+    let latest: string | null = null;
+    for (const app of group) {
+      if (app.statusDate !== null && (latest === null || app.statusDate > latest)) latest = app.statusDate;
+    }
+    const atLatest = group.filter((a) => a.statusDate === latest);
+
+    if (dated && atLatest.length === 1) {
+      const current = atLatest[0]!;
+      for (const app of group) {
+        if (app === current) continue;
+        app.outcome = 'superseded';
+        app.supersededByRow = current.rowNumber;
+      }
+      continue;
+    }
+
+    for (const app of group) {
+      if (isClosed(app.status)) continue;
+      conflicts.set(app, {
+        rows: group.filter((o) => o !== app).map((o) => o.rowNumber).sort((a, b) => a - b),
+        sharedLatestDate: dated,
+      });
+    }
+  }
+  return conflicts;
 }
 
 // ---------------------------------------------------------------- reports
@@ -290,6 +384,7 @@ function buildWarnings(
   layout: ColumnLayout,
   applications: Application[],
   asOf: string,
+  repairedRows: number[],
 ): Warning[] {
   const warnings: Warning[] = [];
   if (totalRows === 0) {
@@ -310,6 +405,15 @@ function buildWarnings(
     warnings.push({
       code: 'unrecognised_columns',
       message: `The file has ${plural(layout.extras.length, 'a column', 'columns')} the tool does not use: ${names}. ${plural(layout.extras.length, 'It does', 'They do')} not affect the results.`,
+    });
+  }
+
+  if (repairedRows.length > 0) {
+    const one = repairedRows.length === 1;
+    const rows = listRows(repairedRows);
+    warnings.push({
+      code: 'repaired_rows',
+      message: `${rows.charAt(0).toUpperCase()}${rows.slice(1)} contained a quote mark that did not follow the CSV format. The tool read ${one ? 'it' : 'them'} as ordinary text; please check ${one ? "that row's" : "those rows'"} values.`,
     });
   }
 
@@ -357,9 +461,9 @@ export function analyse(table: RawTable, asOf: string): Analysis {
 
   const applications = table.rows.map((row) => readRow(row.cells, layout, row.rowNumber, asOf));
 
-  // Duplicates and closed applications.
+  // Identical duplicates are set aside first.
   const firstByKey = new Map<string, number>();
-  const checked: Application[] = [];
+  const unique: Application[] = [];
   for (const app of applications) {
     const key = duplicateKey(app);
     const first = firstByKey.get(key);
@@ -369,43 +473,43 @@ export function analyse(table: RawTable, asOf: string): Analysis {
       continue;
     }
     firstByKey.set(key, app.rowNumber);
+    unique.push(app);
+  }
+
+  // Several rows for the same application (same email and job title),
+  // including closed rows: the latest row replaces the older ones when it
+  // can be told apart; otherwise every active row in the group is flagged.
+  const conflicts = resolveSameApplicationRows(unique);
+
+  // Closed applications, data problems and the outcome of each active row.
+  const checked: Application[] = [];
+  for (const app of unique) {
+    if (app.outcome === 'superseded') continue;
     if (isClosed(app.status)) {
       app.outcome = 'closed';
       continue;
     }
     app.issues = rowIssues(app, asOf);
+    const conflict = conflicts.get(app);
+    if (conflict) {
+      app.conflictsWithRows = conflict.rows;
+      app.issues.push(issue('conflicting_rows', conflictMessage(conflict)));
+    }
     checked.push(app);
   }
-
-  // Rows with the same email and job title but different details.
-  const groups = new Map<string, Application[]>();
-  for (const app of checked) {
-    if (isBlank(app.email) || isBlank(app.jobTitle)) continue;
-    const key = `${comparisonKey(app.email)}\u0000${comparisonKey(app.jobTitle)}`;
-    const group = groups.get(key);
-    if (group) group.push(app);
-    else groups.set(key, [app]);
-  }
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    for (const app of group) {
-      app.conflictsWithRows = group.filter((o) => o !== app).map((o) => o.rowNumber).sort((a, b) => a - b);
-      app.issues.push(
-        issue(
-          'conflicting_rows',
-          `The same email address and job title appear on ${listRows(app.conflictsWithRows)} with different details. Please check which row is correct.`,
-        ),
-      );
-    }
-  }
-
-  // Outcome of each active row.
   for (const app of checked) {
     if (applyStuckRule(app)) app.outcome = 'stuck';
     else app.outcome = app.issues.length > 0 ? 'needs_check' : 'not_yet_stuck';
   }
 
-  const counts: OutcomeCounts = { stuck: 0, needs_check: 0, not_yet_stuck: 0, closed: 0, duplicate: 0 };
+  const counts: OutcomeCounts = {
+    stuck: 0,
+    needs_check: 0,
+    not_yet_stuck: 0,
+    closed: 0,
+    duplicate: 0,
+    superseded: 0,
+  };
   for (const app of applications) counts[app.outcome satisfies Outcome]++;
 
   const needsCheck = checked.filter((a) => a.issues.length > 0).sort(byRowNumber);
@@ -418,6 +522,6 @@ export function analyse(table: RawTable, asOf: string): Analysis {
     managerReports: buildManagerReports(applications),
     needsCheck,
     counts,
-    warnings: buildWarnings(applications.length, layout, applications, asOf),
+    warnings: buildWarnings(applications.length, layout, applications, asOf, table.repairedRows ?? []),
   };
 }

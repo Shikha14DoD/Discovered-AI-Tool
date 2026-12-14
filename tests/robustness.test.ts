@@ -56,15 +56,43 @@ function expectNoRowLost(a: Analysis, expectedRows: number): void {
     expect(listed.get(app.rowNumber) ?? 0, `row ${app.rowNumber}`).toBe(shouldBeListed ? 1 : 0);
   }
 
-  // The Please check list is exactly the active, non-duplicate rows with issues.
+  // The Please check list is exactly the active, non-duplicate, non-superseded rows with issues.
   const expectedCheck = a.applications
-    .filter((x) => x.outcome !== 'closed' && x.outcome !== 'duplicate' && x.issues.length > 0)
+    .filter(
+      (x) => x.outcome !== 'closed' && x.outcome !== 'duplicate' && x.outcome !== 'superseded' && x.issues.length > 0,
+    )
     .map((x) => x.rowNumber);
   expect(rowNumbers(a.needsCheck)).toEqual(expectedCheck);
   for (const app of a.applications) {
     if (app.outcome === 'needs_check') expect(app.issues.length).toBeGreaterThan(0);
     if (app.outcome === 'not_yet_stuck') expect(app.issues).toEqual([]);
-    if (app.outcome === 'closed' || app.outcome === 'duplicate') expect(app.issues).toEqual([]);
+    if (app.outcome === 'closed' || app.outcome === 'duplicate' || app.outcome === 'superseded') {
+      expect(app.issues, `row ${app.rowNumber}`).toEqual([]);
+    }
+  }
+
+  // A superseded row points to the current row of the same application,
+  // which has a usable date and is neither a duplicate nor superseded.
+  const byNumber = new Map(a.applications.map((x) => [x.rowNumber, x]));
+  const key = (x: { email: string; jobTitle: string }) =>
+    `${x.email.trim().toLowerCase().replace(/\s+/g, ' ')}|${x.jobTitle.trim().toLowerCase().replace(/\s+/g, ' ')}`;
+  for (const app of a.applications) {
+    if (app.outcome !== 'superseded') {
+      expect(app.supersededByRow, `row ${app.rowNumber}`).toBeNull();
+      continue;
+    }
+    expect(app.reason, `row ${app.rowNumber}`).toBeNull();
+    expect(app.conflictsWithRows, `row ${app.rowNumber}`).toEqual([]);
+    const current = byNumber.get(app.supersededByRow ?? -1);
+    expect(current, `row ${app.rowNumber}`).toBeDefined();
+    if (current === undefined) continue;
+    expect(current.outcome, `row ${current.rowNumber}`).not.toBe('superseded');
+    expect(current.outcome, `row ${current.rowNumber}`).not.toBe('duplicate');
+    expect(current.statusDate, `row ${current.rowNumber}`).not.toBeNull();
+    expect(key(current), `row ${app.rowNumber}`).toBe(key(app));
+    expect(current.email.trim(), `row ${app.rowNumber}`).not.toBe('');
+    expect(current.jobTitle.trim(), `row ${app.rowNumber}`).not.toBe('');
+    expect(issueCodes(current), `row ${current.rowNumber}`).not.toContain('conflicting_rows');
   }
 }
 
@@ -87,6 +115,7 @@ function rowResults(a: Analysis) {
     nextAction: x.nextAction,
     issues: issueCodes(x),
     duplicateOfRow: x.duplicateOfRow,
+    supersededByRow: x.supersededByRow,
     conflictsWithRows: x.conflictsWithRows,
   }));
 }
@@ -145,28 +174,37 @@ describe('the messy CSV fixture', () => {
 
   it('accounts for every row', () => {
     const a = load();
-    expectNoRowLost(a, 13);
-    expect(a.counts).toEqual({ stuck: 4, needs_check: 5, not_yet_stuck: 1, closed: 2, duplicate: 1 });
+    expectNoRowLost(a, 16);
+    expect(a.counts).toEqual({
+      stuck: 6,
+      needs_check: 4,
+      not_yet_stuck: 2,
+      closed: 2,
+      duplicate: 1,
+      superseded: 1,
+    });
   });
 
   it('gives each row the expected outcome and issues', () => {
     const a = load();
-    expect(rowsWithOutcome(a, 'stuck')).toEqual([2, 5, 11, 12]);
-    expect(rowsWithOutcome(a, 'needs_check')).toEqual([6, 7, 10, 13, 16]);
-    expect(rowsWithOutcome(a, 'not_yet_stuck')).toEqual([3]);
+    expect(rowsWithOutcome(a, 'stuck')).toEqual([2, 5, 11, 17, 18, 19]);
+    expect(rowsWithOutcome(a, 'needs_check')).toEqual([6, 7, 10, 16]);
+    expect(rowsWithOutcome(a, 'not_yet_stuck')).toEqual([3, 13]);
     expect(rowsWithOutcome(a, 'closed')).toEqual([8, 15]);
     expect(rowsWithOutcome(a, 'duplicate')).toEqual([9]);
+    expect(rowsWithOutcome(a, 'superseded')).toEqual([12]);
     expect(row(a, 9).duplicateOfRow).toBe(2);
+    // Ivy Chu: Send Assessment on 10 Nov (row 12), Offer Sent on 28 Nov (row 13, job in lower case).
+    expect(row(a, 12).supersededByRow).toBe(13);
+    expect(row(a, 13).conflictsWithRows).toEqual([]);
 
     const expected: Record<number, string[]> = {
-      5: ['day_first_status_date'],
       6: ['invalid_status_date'],
       7: ['unknown_status'],
       10: ['future_status_date', 'missing_hiring_manager'],
       11: ['missing_assessment_score', 'missing_email'],
-      12: ['conflicting_rows'],
-      13: ['conflicting_rows'],
       16: ['missing_status'],
+      19: ['missing_assessment_score'],
     };
     for (const app of a.applications) {
       expect(issueCodes(app), `row ${app.rowNumber}`).toEqual(expected[app.rowNumber] ?? []);
@@ -179,12 +217,43 @@ describe('the messy CSV fixture', () => {
     expect(row(a, 3).status).toBe('New candidate');
     expect(row(a, 3).daysInStatus).toBe(7);
     expect(row(a, 5).candidateName).toBe('Cara Öz');
-    expect(row(a, 5).daysInStatus).toBeNull();
+    // 25/11/2026 is valid only day first, so it is read as 25 November.
+    expect(row(a, 5).statusDate).toBe('2026-11-25');
+    expect(row(a, 5).daysInStatus).toBe(5);
     expect(row(a, 6).candidateName).toBe('Dev "DJ" Patel');
     expect(row(a, 6).status).toBe('Offer Sent');
-    expect(row(a, 12).daysInStatus).toBe(20);
+    expect(row(a, 13).daysInStatus).toBe(2);
     expect(row(a, 2).extraColumns).toEqual({ Notes: 'Called, no answer' });
     expect(row(a, 3).extraColumns).toEqual({ Notes: 'Line one\nLine two' });
+  });
+
+  it('reads the stray inch mark, the misspelled status and the dotted date on row 17', () => {
+    const a = load();
+    const lou = row(a, 17);
+    expect(lou.candidateName).toBe('Lou Fox');
+    expect(lou.extraColumns).toEqual({ Notes: 'Knows 3/4" copper' });
+    expect(lou.statusText).toBe('Assessment Complete');
+    expect(lou.status).toBe('Assessment Completed');
+    expect(lou.statusDate).toBe('2026-11-02');
+    expect(lou.daysInStatus).toBe(28);
+    expect(lou.hiringManager).toBe('Mike Torres');
+    expect(lou.assessmentScore).toBe('75');
+  });
+
+  it('re-reads the never-closed quote on row 18 as ordinary text, so row 19 is still its own row', () => {
+    const a = load();
+    const max = row(a, 18);
+    expect(max.extraColumns).toEqual({ Notes: '"Prefers mornings' });
+    expect(max.candidateName).toBe('Max Roy');
+    expect(max.hiringManager).toBe('Zoe Park');
+    expect(max.status).toBe('Offer Sent');
+    expect(max.statusDate).toBe('2026-11-02'); // 11/02/26
+    expect(max.daysInStatus).toBe(28);
+    expect(max.assessmentScore).toBe('60');
+    const nel = row(a, 19);
+    expect(nel.candidateName).toBe('Nel Ash');
+    expect(nel.status).toBe('Interview Requested');
+    expect(nel.statusDate).toBe('2026-11-27');
   });
 
   it('groups managers and orders their lists', () => {
@@ -192,17 +261,96 @@ describe('the messy CSV fixture', () => {
     expect(a.managerReports.map((r) => r.manager)).toEqual(['Dana Wu', 'Mike Torres', 'Zoe Park']);
     expect(rowNumbers(reportFor(a, 'Dana Wu').stuck)).toEqual([2, 11]);
     expect(rowNumbers(reportFor(a, 'Dana Wu').needsCheck)).toEqual([16]);
-    expect(rowNumbers(reportFor(a, 'Mike Torres').stuck)).toEqual([5, 12]);
-    expect(rowNumbers(reportFor(a, 'Mike Torres').needsCheck)).toEqual([6, 7, 13]);
-    expect(reportFor(a, 'Zoe Park').stuck).toEqual([]);
+    expect(rowNumbers(reportFor(a, 'Mike Torres').stuck)).toEqual([17, 5]);
+    expect(rowNumbers(reportFor(a, 'Mike Torres').needsCheck)).toEqual([6, 7]);
+    expect(rowNumbers(reportFor(a, 'Zoe Park').stuck)).toEqual([18, 19]);
     expect(reportFor(a, 'Zoe Park').needsCheck).toEqual([]);
-    expect(rowNumbers(a.needsCheck)).toEqual([5, 6, 7, 10, 11, 12, 13, 16]);
+    expect(rowNumbers(a.needsCheck)).toEqual([6, 7, 10, 11, 16, 19]);
   });
 
-  it('warns only about the unrecognised Notes column', () => {
+  it('warns about the unrecognised Notes column and names the repaired rows 17 and 18', () => {
     const a = load();
     expect(a.columns).toEqual({ missing: [], unrecognised: ['Notes'] });
-    expect(warningCodes(a)).toEqual(['unrecognised_columns']);
+    expect(warningCodes(a)).toEqual(['repaired_rows', 'unrecognised_columns']);
+    const repaired = a.warnings.find((w) => w.code === 'repaired_rows');
+    expect(repaired?.message).toMatch(/\b17\b/);
+    expect(repaired?.message).toMatch(/\b18\b/);
+  });
+});
+
+describe('a stray quote mark in a CSV value', () => {
+  const csv = [
+    'Candidate Name,Email,Job Title,Hiring Manager,Status,Status Date,Assessment Score,Notes',
+    'Ana Ruiz,ana@example.com,Plumber,Dana Wu,Assessment Completed,2026-11-20,80,Knows 3/4" copper',
+    'Ben Ode,ben@example.com,Plumber,Dana Wu,Offer Sent,2026-11-10,75,"Asked about pay, twice"',
+    'Cara Oz,cara@example.com,Electrician,Mike Torres,New candidate,2026-11-28,,',
+    'Dev Patel,dev@example.com,Electrician,Mike Torres,Rejected,2026-11-01,60,',
+  ].join('\n') + '\n';
+
+  it('swallows no rows: 4 rows, the Notes value kept, every candidate judged normally', () => {
+    const a = analyse(readExport('stray.csv', new TextEncoder().encode(csv)), AS_OF);
+    expectNoRowLost(a, 4);
+    expect(row(a, 2).extraColumns).toEqual({ Notes: 'Knows 3/4" copper' });
+    expect(row(a, 2).outcome).toBe('stuck');
+    expect(row(a, 2).issues).toEqual([]);
+    expect(row(a, 3).candidateName).toBe('Ben Ode');
+    expect(row(a, 3).extraColumns).toEqual({ Notes: 'Asked about pay, twice' });
+    expect(row(a, 3).daysInStatus).toBe(20);
+    expect(row(a, 3).outcome).toBe('stuck');
+    expect(row(a, 4).candidateName).toBe('Cara Oz');
+    expect(row(a, 4).outcome).toBe('not_yet_stuck');
+    expect(row(a, 5).candidateName).toBe('Dev Patel');
+    expect(row(a, 5).outcome).toBe('closed');
+    expect(rowNumbers(reportFor(a, 'Dana Wu').stuck)).toEqual([3, 2]);
+    // The inch mark is a repair, and the warning names row 2.
+    expect(warningCodes(a)).toEqual(['repaired_rows', 'unrecognised_columns']);
+    expect(a.warnings.find((w) => w.code === 'repaired_rows')?.message).toMatch(/\b2\b/);
+  });
+
+  it('a stray quote opening a field does not swallow the next row, even when it has a quoted field', () => {
+    const broken = [
+      'Candidate Name,Email,Job Title,Hiring Manager,Status,Status Date,Assessment Score,Notes',
+      'Ana Ruiz,ana@example.com,Plumber,Dana Wu,New candidate,2026-11-10,,"abc',
+      'Ben Ode,ben@example.com,Plumber,Dana Wu,Hired,2026-11-20,70,"Smith, J"',
+      'Cara Oz,cara@example.com,Plumber,Dana Wu,Offer Sent,2026-11-28,75,',
+    ].join('\n') + '\n';
+    const a = analyse(readExport('stray-open.csv', new TextEncoder().encode(broken)), AS_OF);
+    expectNoRowLost(a, 3);
+    expect(row(a, 2).extraColumns).toEqual({ Notes: '"abc' });
+    expect(row(a, 2).daysInStatus).toBe(20);
+    expect(row(a, 2).outcome).toBe('stuck');
+    expect(row(a, 3).candidateName).toBe('Ben Ode');
+    expect(row(a, 3).extraColumns).toEqual({ Notes: 'Smith, J' });
+    expect(row(a, 3).outcome).toBe('closed');
+    expect(row(a, 4).outcome).toBe('not_yet_stuck');
+    const warning = a.warnings.find((w) => w.code === 'repaired_rows');
+    expect(warning?.message).toMatch(/\b2\b/);
+    expect(warning?.message).not.toMatch(/\b3\b/);
+  });
+
+  it('an unclosed quote is repaired, named in a warning, and the rows after it are judged normally', () => {
+    const broken = [
+      'Candidate Name,Email,Job Title,Hiring Manager,Status,Status Date,Assessment Score',
+      'Ana Ruiz,ana@example.com,Plumber,Dana Wu,"Offer Sent,2026-11-10,80',
+      'Ben Ode,ben@example.com,Plumber,Dana Wu,Interview Requested,2026-11-28,70',
+      'Cara Oz,cara@example.com,Plumber,Dana Wu,New candidate,2026-11-28,',
+    ].join('\n') + '\n';
+    const a = analyse(readExport('broken.csv', new TextEncoder().encode(broken)), AS_OF);
+    expectNoRowLost(a, 3);
+    // The status cell is re-read with its quote as an ordinary character. Statuses
+    // are compared on their letters only, so it is still read as Offer Sent.
+    expect(row(a, 2).statusText).toBe('"Offer Sent');
+    expect(row(a, 2).status).toBe('Offer Sent');
+    expect(row(a, 2).statusDate).toBe('2026-11-10');
+    expect(row(a, 2).daysInStatus).toBe(20);
+    expect(row(a, 2).outcome).toBe('stuck');
+    expect(row(a, 2).issues).toEqual([]);
+    expect(row(a, 3).candidateName).toBe('Ben Ode');
+    expect(row(a, 3).outcome).toBe('stuck');
+    expect(row(a, 4).candidateName).toBe('Cara Oz');
+    expect(row(a, 4).outcome).toBe('not_yet_stuck');
+    expect(warningCodes(a)).toContain('repaired_rows');
+    expect(a.warnings.find((w) => w.code === 'repaired_rows')?.message).toMatch(/\b2\b/);
   });
 });
 

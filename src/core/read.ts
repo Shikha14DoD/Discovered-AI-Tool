@@ -49,16 +49,64 @@ function detectDelimiter(text: string): string {
   return ',';
 }
 
-/** Splits CSV text into records of fields, following RFC 4180. */
-function parseCsvRecords(text: string, delimiter: string): string[][] {
+interface CsvRecords {
+  records: string[][];
+  /** Indexes (from 0) of the records that had to be repaired. */
+  repaired: Set<number>;
+}
+
+/**
+ * Splits CSV text into records of fields, following RFC 4180, and repairs
+ * malformed quote marks instead of letting them swallow the rows after them:
+ *
+ * - A quote mark starts a quoted field only when it is the first character
+ *   of the field, ignoring leading spaces. Anywhere else it is an ordinary
+ *   character, and the record is repaired. Spaces before the opening and
+ *   after the closing quote mark are not part of the field.
+ * - Inside a quoted field, a doubled quote is one quote mark. A quote mark
+ *   ends the field when only spaces come between it and the next separator,
+ *   line break or the end of the text. Otherwise the quote mark and the
+ *   text after it, up to the next separator or line break, are kept as
+ *   ordinary text, and the record is repaired.
+ * - A quoted field began with a stray quote mark when it is still open at
+ *   the end of the text, or when it contains a line break and its closing
+ *   quote mark is followed by other text. The record is read again from the
+ *   start of that field, with the quote mark as an ordinary character, and
+ *   the record is repaired.
+ */
+function parseCsvRecords(text: string, delimiter: string): CsvRecords {
   const records: string[][] = [];
+  const repaired = new Set<number>();
   let record: string[] = [];
   let field = '';
   let inQuotes = false;
+  // Where the open quoted field began, so that it can be read again.
+  let quoteStart = 0;
+  let fieldBeforeQuote = '';
+  let quotedLineBreak = false;
   let i = 0;
   const n = text.length;
 
-  while (i < n) {
+  /** True when only spaces come between position j and a separator, a line break or the end of the text. */
+  const endsField = (j: number): boolean => {
+    while (j < n && text[j] === ' ') j++;
+    return j >= n || text[j] === delimiter || text[j] === '\r' || text[j] === '\n';
+  };
+
+  /** Reads the record again from the open quoted field, with its opening quote mark as an ordinary character. */
+  const rereadAsStray = (): void => {
+    inQuotes = false;
+    field = fieldBeforeQuote + '"';
+    i = quoteStart + 1;
+    repaired.add(records.length);
+  };
+
+  while (i < n || inQuotes) {
+    if (i >= n) {
+      // The quoted field is never closed: its opening quote mark was a stray.
+      rereadAsStray();
+      continue;
+    }
     const ch = text[i]!;
     if (inQuotes) {
       if (ch === '"') {
@@ -67,20 +115,42 @@ function parseCsvRecords(text: string, delimiter: string): string[][] {
           i += 2;
           continue;
         }
+        if (!endsField(i + 1) && quotedLineBreak) {
+          // Text follows the quote mark, and the field has swallowed a line
+          // break: its opening quote mark was a stray.
+          rereadAsStray();
+          continue;
+        }
         inQuotes = false;
         i++;
+        if (endsField(i)) {
+          // The field ends here; spaces before the separator are not part of it.
+          while (i < n && text[i] === ' ') i++;
+        } else {
+          // A quote mark inside the field: keep it as ordinary text.
+          field += '"';
+          repaired.add(records.length);
+        }
         continue;
       }
+      if (ch === '\r' || ch === '\n') quotedLineBreak = true;
       field += ch;
       i++;
       continue;
     }
     if (ch === '"') {
-      // A quote starts a quoted section wherever it appears in an unquoted
-      // field; this is how spreadsheet programs read slightly irregular files.
-      inQuotes = true;
-      i++;
-      continue;
+      if (/^ *$/.test(field)) {
+        inQuotes = true;
+        quoteStart = i;
+        fieldBeforeQuote = field;
+        // Spaces before the opening quote mark are not part of the field.
+        field = '';
+        quotedLineBreak = false;
+        i++;
+        continue;
+      }
+      // A quote mark inside an unquoted field is an ordinary character.
+      repaired.add(records.length);
     }
     if (ch === delimiter) {
       record.push(field);
@@ -104,7 +174,7 @@ function parseCsvRecords(text: string, delimiter: string): string[][] {
     record.push(field);
     records.push(record);
   }
-  return records;
+  return { records, repaired };
 }
 
 /**
@@ -113,15 +183,20 @@ function parseCsvRecords(text: string, delimiter: string): string[][] {
  * - Accepts a leading byte order mark, quoted fields (including commas,
  *   doubled quotes and line breaks inside quotes) and Windows or Unix line
  *   endings.
+ * - Repairs malformed rows instead of losing them: a quote mark that does
+ *   not start a field (for example the inch mark in `Knows 3/4" copper`)
+ *   is an ordinary character, and a quoted field that is never closed is
+ *   re-read as ordinary text. Repaired rows are listed in repairedRows.
  * - Leaves out completely blank lines, while keeping the row numbers of
  *   the remaining rows as they appear in the file.
  * - Throws ExportError when the text is empty or contains only blank lines.
  */
 export function readCsv(text: string): RawTable {
   const body = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  const records = parseCsvRecords(body, detectDelimiter(body));
+  const { records, repaired } = parseCsvRecords(body, detectDelimiter(body));
   const table = toTable(records.map((cells, index) => ({ rowNumber: index + 1, cells })));
   if (!table) throw new ExportError(EMPTY_FILE_MESSAGE);
+  if (repaired.size > 0) table.repairedRows = [...repaired].map((index) => index + 1).sort((a, b) => a - b);
   return table;
 }
 

@@ -10,6 +10,7 @@ import {
   readBytes,
   readText,
 } from './helpers';
+import { MESSY_CSV } from './fixtures/make-fixtures';
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
 
@@ -129,6 +130,197 @@ describe('readCsv', () => {
     expect(cell(table, 9, 'Status Date')).toBe('11/12/2026');
     expect(cell(table, 5, 'Status Date')).toBe('12 Nov 2026');
     expect(cell(table, 2, 'Status Date')).toBe('2026-11-10');
+  });
+});
+
+/** The repaired row numbers, treating an absent list as empty. */
+const repaired = (table: RawTable): number[] => [...(table.repairedRows ?? [])].sort((x, y) => x - y);
+
+describe('readCsv: repairing malformed rows', () => {
+  it('the key example: an inch mark in an unquoted Notes cell swallows no rows', () => {
+    const csv = [
+      'Candidate Name,Status,Status Date,Notes',
+      'Ana Ruiz,Assessment Completed,2026-11-20,Knows 3/4" copper',
+      'Ben Ode,Offer Sent,2026-11-10,"Asked about pay, twice"',
+      'Cara Oz,New candidate,2026-11-28,',
+      'Dev Patel,Rejected,2026-11-01,"Said ""no"" politely"',
+    ].join('\n') + '\n';
+    const table = readCsv(csv);
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([2, 3, 4, 5]);
+    expect(table.rows.map((r) => r.cells)).toEqual([
+      ['Ana Ruiz', 'Assessment Completed', '2026-11-20', 'Knows 3/4" copper'],
+      ['Ben Ode', 'Offer Sent', '2026-11-10', 'Asked about pay, twice'],
+      ['Cara Oz', 'New candidate', '2026-11-28', ''],
+      ['Dev Patel', 'Rejected', '2026-11-01', 'Said "no" politely'],
+    ]);
+    // The inch mark makes row 2 a repaired row; rows 3 to 5 are well formed.
+    expect(repaired(table)).toEqual([2]);
+  });
+
+  it('a quote that does not start a field is an ordinary character, wherever it is, and the row is repaired', () => {
+    const table = readCsv('A,B,C\na"b,c",d\n12" pipe,x,"y"\nok,fine,"z"\n');
+    expect(table.rows.map((r) => r.cells)).toEqual([
+      ['a"b', 'c"', 'd'],
+      ['12" pipe', 'x', 'y'],
+      ['ok', 'fine', 'z'],
+    ]);
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([2, 3, 4]);
+    expect(repaired(table)).toEqual([2, 3]);
+  });
+
+  it('a quote after leading spaces still starts a quoted field', () => {
+    const table = readCsv('A,B,C\nAna,  "Smith, Jo",Hired\n');
+    expect(table.rows).toHaveLength(1);
+    const cells = table.rows[0]?.cells ?? [];
+    expect(cells).toHaveLength(3);
+    expect(cells[0]).toBe('Ana');
+    expect(cells[1]?.trim()).toBe('Smith, Jo');
+    expect(cells[2]).toBe('Hired');
+    expect(repaired(table)).toEqual([]);
+  });
+
+  it('spaces between a closing quote and the comma are allowed and are not a repair', () => {
+    const table = readCsv('A,B\n"Smith, Jo"  ,Hired\n"Ana"   \nBen,Rejected\n');
+    expect(table.rows).toHaveLength(3);
+    expect(table.rows[0]?.cells[0]?.trim()).toBe('Smith, Jo');
+    expect(table.rows[0]?.cells[1]).toBe('Hired');
+    expect(table.rows[1]?.cells[0]?.trim()).toBe('Ana');
+    expect(table.rows[2]?.cells).toEqual(['Ben', 'Rejected']);
+    expect(repaired(table)).toEqual([]);
+  });
+
+  it('a quote followed by other text inside a quoted field is kept, up to the next comma, and the row is repaired', () => {
+    const table = readCsv('Notes,Status\n"Knows 3/4" copper",Hired\nplain,Rejected\n');
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([2, 3]);
+    expect(table.rows[0]?.cells).toEqual(['Knows 3/4" copper"', 'Hired']);
+    expect(table.rows[1]?.cells).toEqual(['plain', 'Rejected']);
+    expect(repaired(table)).toEqual([2]);
+  });
+
+  it('a quote followed by other text up to the end of the line ends the field at the line break', () => {
+    const table = readCsv('Status,Notes\nHired,"He said "hi"\nRejected,ok\n');
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([2, 3]);
+    expect(table.rows[0]?.cells).toEqual(['Hired', 'He said "hi"']);
+    expect(table.rows[1]?.cells).toEqual(['Rejected', 'ok']);
+    expect(repaired(table)).toEqual([2]);
+  });
+
+  it('a quote never closed before the end of the text is re-read as ordinary text, and the next lines are rows again', () => {
+    const table = readCsv('Name,Notes,Status\nAna,"oops,Hired\nBen,fine,Rejected\nCara,,Offer Sent\n');
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([2, 3, 4]);
+    expect(table.rows.map((r) => r.cells)).toEqual([
+      ['Ana', '"oops', 'Hired'],
+      ['Ben', 'fine', 'Rejected'],
+      ['Cara', '', 'Offer Sent'],
+    ]);
+    expect(repaired(table)).toEqual([2]);
+  });
+
+  it('a quote never closed on the last line, without a final line break, is repaired', () => {
+    const table = readCsv('Name,Status\nAna,Hired\nBen,"Rejected');
+    expect(table.rows.map((r) => r.cells)).toEqual([
+      ['Ana', 'Hired'],
+      ['Ben', '"Rejected'],
+    ]);
+    expect(repaired(table)).toEqual([3]);
+  });
+
+  it('a never-closed quote keeps the row numbers of the lines after it, including blank lines', () => {
+    const table = readCsv('Name,Status\r\n"Ana,Hired\r\n\r\nBen,Rejected\r\n');
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([2, 4]);
+    expect(table.rows.map((r) => r.cells)).toEqual([
+      ['"Ana', 'Hired'],
+      ['Ben', 'Rejected'],
+    ]);
+    expect(repaired(table)).toEqual([2]);
+  });
+
+  it('the agreed example: a stray quote opening a field cannot swallow the next row, even when that row has a quoted field', () => {
+    const table = readCsv('Name,Notes,Status\nA,"abc,New\nB,"Smith, J",Hired\n');
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([2, 3]);
+    expect(table.rows.map((r) => r.cells)).toEqual([
+      ['A', '"abc', 'New'],
+      ['B', 'Smith, J', 'Hired'],
+    ]);
+    expect(repaired(table)).toEqual([2]);
+  });
+
+  it('the same with Windows line endings and more rows after it', () => {
+    const table = readCsv(
+      'Name,Notes,Status\r\nA,"abc,New\r\nB,"Smith, J",Hired\r\nC,"Line one\r\nLine two",Rejected\r\nD,plain,Offer Sent\r\n',
+    );
+    // The multi-line cell of row 4 is one row, as Excel shows it, so D is row 5.
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([2, 3, 4, 5]);
+    expect(table.rows[0]?.cells).toEqual(['A', '"abc', 'New']);
+    expect(table.rows[1]?.cells).toEqual(['B', 'Smith, J', 'Hired']);
+    expect(table.rows[2]?.cells[0]).toBe('C');
+    expect(table.rows[2]?.cells[1]).toMatch(/^Line one\r?\nLine two$/);
+    expect(table.rows[2]?.cells[2]).toBe('Rejected');
+    expect(table.rows[3]?.cells).toEqual(['D', 'plain', 'Offer Sent']);
+    expect(repaired(table)).toEqual([2]);
+  });
+
+  it('a stray opening quote is caught even when the bad closing quote is several lines later', () => {
+    const table = readCsv('Name,Notes,Status\nA,"abc,New\nB,x,Hired\nC,y,Rejected\nD,"Smith, J",Offer Sent\n');
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([2, 3, 4, 5]);
+    expect(table.rows.map((r) => r.cells)).toEqual([
+      ['A', '"abc', 'New'],
+      ['B', 'x', 'Hired'],
+      ['C', 'y', 'Rejected'],
+      ['D', 'Smith, J', 'Offer Sent'],
+    ]);
+    expect(repaired(table)).toEqual([2]);
+  });
+
+  it('a properly quoted multi-line field followed by a quoted field on the next row is unchanged', () => {
+    const table = readCsv('Name,Notes,Status\nA,"one\ntwo",New\nB,"Smith, J",Hired\nC,"x\ny"  ,Rejected\n');
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([2, 3, 4]);
+    expect(table.rows.slice(0, 2).map((r) => r.cells)).toEqual([
+      ['A', 'one\ntwo', 'New'],
+      ['B', 'Smith, J', 'Hired'],
+    ]);
+    // Spaces between a closing quote and the comma are allowed; whether they are kept is not specified.
+    expect(table.rows[2]?.cells.map((c) => c.trim())).toEqual(['C', 'x\ny', 'Rejected']);
+    expect(repaired(table)).toEqual([]);
+  });
+
+  it('readExport passes the repaired rows on', () => {
+    const table = readExport('broken.csv', utf8('Name,Status\nAna,"Hired\nBen,Rejected\n'));
+    expect(table.rows).toHaveLength(2);
+    expect(repaired(table)).toEqual([2]);
+  });
+});
+
+describe('readCsv: well-formed CSV is read exactly as before', () => {
+  it('quoted commas, doubled quotes, empty quoted fields and quoted line breaks: nothing repaired', () => {
+    const csv =
+      'Name,Notes,Status\r\n' +
+      '"Smith, Jo","Line one\r\nLine two",Hired\r\n' +
+      '"Dev ""DJ"" Patel","",Rejected\r\n' +
+      'Ana,"a\nb\nc",Offer Sent\r\n' +
+      'Ben,"He said ""3/4"""" pipe""",New candidate\r\n';
+    const table = readCsv(csv);
+    expect(table.headers).toEqual(['Name', 'Notes', 'Status']);
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([2, 3, 4, 5]);
+    expect(table.rows[0]?.cells[0]).toBe('Smith, Jo');
+    expect(table.rows[0]?.cells[1]).toMatch(/^Line one\r?\nLine two$/);
+    expect(table.rows[1]?.cells).toEqual(['Dev "DJ" Patel', '', 'Rejected']);
+    expect(table.rows[2]?.cells).toEqual(['Ana', 'a\nb\nc', 'Offer Sent']);
+    expect(table.rows[3]?.cells).toEqual(['Ben', 'He said "3/4"" pipe"', 'New candidate']);
+    expect(repaired(table)).toEqual([]);
+  });
+
+  it('the sample CSV fixture needs no repair', () => {
+    expect(repaired(readCsv(readText(SAMPLE_CSV_PATH)))).toEqual([]);
+  });
+
+  it('a quoted field holding a line break and a comma keeps the next row number as Excel shows it', () => {
+    const table = readCsv('Notes,Status\n"one,\ntwo",Hired\nplain,Rejected\n');
+    expect(table.rows.map((r) => [r.rowNumber, ...r.cells])).toEqual([
+      [2, 'one,\ntwo', 'Hired'],
+      [3, 'plain', 'Rejected'],
+    ]);
+    expect(repaired(table)).toEqual([]);
   });
 });
 
@@ -293,13 +485,25 @@ describe('readExport', () => {
     if (thrown !== null) expect(thrown).toBeInstanceOf(ExportError);
   });
 
-  it('reads the messy CSV fixture: quoted cells, line breaks, accents, blank rows skipped', () => {
+  it('reads the messy CSV fixture: quoted cells, line breaks, accents, blank rows skipped, stray quotes repaired', () => {
     const table = readExport('messy-export.csv', readBytes(MESSY_CSV_PATH));
     expect(table.headers).toHaveLength(8);
-    expect(table.rows.map((r) => r.rowNumber)).toEqual([2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16]);
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19]);
     expect(cell(table, 2, 'Notes')).toBe('Called, no answer');
     expect(cell(table, 3, 'Notes')).toBe('Line one\nLine two');
     expect(cell(table, 5, 'CANDIDATE NAME')).toBe('Cara Öz');
     expect(cell(table, 6, 'CANDIDATE NAME')).toBe('Dev "DJ" Patel');
+    expect(cell(table, 17, 'Notes')).toBe('Knows 3/4" copper');
+    expect(cell(table, 17, 'CANDIDATE NAME')).toBe('Lou Fox');
+    expect(cell(table, 18, 'Notes')).toBe('"Prefers mornings');
+    expect(cell(table, 18, 'CANDIDATE NAME')).toBe('Max Roy');
+    expect(cell(table, 18, 'Assessment Score')).toBe('60');
+    expect(cell(table, 19, 'CANDIDATE NAME')).toBe('Nel Ash');
+    // Row 17 has an inch mark in an unquoted value; row 18 opens a quote that never closes.
+    expect(repaired(table)).toEqual([17, 18]);
+  });
+
+  it('the messy CSV fixture is the text written by make-fixtures.ts', () => {
+    expect(readText(MESSY_CSV_PATH).replace(/\r\n/g, '\n')).toBe(MESSY_CSV);
   });
 });

@@ -29,6 +29,13 @@ export { ExportError } from './errors';
  * - Accepts a leading byte order mark, quoted fields (including commas,
  *   doubled quotes and line breaks inside quotes) and Windows or Unix line
  *   endings.
+ * - Repairs malformed rows instead of losing them: a quote mark that does
+ *   not start a field (for example the inch mark in `Knows 3/4" copper`)
+ *   is an ordinary character, and a quoted field that is never closed is
+ *   re-read as ordinary text. A quoted field that runs across a line break
+ *   and then closes badly (its closing quote is followed by other text) is
+ *   also treated as a stray opening quote and re-read, so it cannot swallow
+ *   the lines after it. Repaired rows are listed in repairedRows.
  * - Leaves out completely blank lines, while keeping the row numbers of
  *   the remaining rows as they appear in the file.
  * - Throws ExportError when the text is empty or contains only blank lines.
@@ -60,19 +67,25 @@ export function readExport(fileName: string, data: ArrayBuffer | Uint8Array): Ra
 /**
  * Reads one Status Date cell.
  *
- * Accepts "2026-11-10", "12 Nov 2026" (full month names too) and
- * "11/12/2026", which is read month first (US). A slashed date that is
- * valid only day first, such as "25/11/2026", is reported as day_first.
- * Impossible dates, such as "02/30/2026", are invalid. Surrounding spaces
- * are ignored.
+ * Accepts every common form, including "2026-11-10", "2026/11/10",
+ * "12 Nov 2026", "Nov 12, 2026", "11/12/2026", "11-12-2026", "11.12.2026"
+ * and "11/02/26", with or without a time after the date. Each date is read
+ * on its own: a date that can be read two ways is read month first (US); a
+ * date valid only day first, such as "25/11/2026", is read day first. A
+ * two-digit year is read as 20xx. Impossible dates, such as "02/30/2026",
+ * are invalid. Surrounding spaces are ignored.
  */
 export function parseStatusDate(text: string): DateParseResult {
   return dates.parseStatusDate(text);
 }
 
 /**
- * Matches status text to a known status, ignoring capitalisation and extra
- * spaces. Returns null for a blank or unrecognised status.
+ * Matches status text to a known status, ignoring capitalisation, spacing
+ * and punctuation. A status within two characters of exactly one active
+ * status is read as that status (for example "Assessment Complete" is
+ * Assessment Completed). Closed statuses (Rejected, Hired, Withdrawn) must
+ * match exactly, so a typo never closes an application ("Fired" is not
+ * Hired). Returns null for a blank or unrecognised status.
  */
 export function normaliseStatus(text: string): KnownStatus | null {
   return rules.normaliseStatus(text);

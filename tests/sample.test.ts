@@ -26,7 +26,6 @@ const EXPECTED_ISSUES: Record<number, IssueCode[]> = {
   2: ['missing_assessment_score'],
   3: ['missing_status_date'],
   4: ['missing_status_date', 'missing_assessment_score'],
-  6: ['conflicting_rows'],
   7: ['missing_assessment_score'],
   8: ['missing_hiring_manager'],
   10: ['missing_hiring_manager'],
@@ -35,15 +34,12 @@ const EXPECTED_ISSUES: Record<number, IssueCode[]> = {
   20: ['missing_status_date'],
   21: ['missing_hiring_manager'],
   22: ['missing_hiring_manager'],
-  24: ['conflicting_rows'],
-  25: ['conflicting_rows'],
   28: ['missing_hiring_manager'],
   32: ['missing_hiring_manager'],
   35: ['missing_hiring_manager', 'missing_assessment_score'],
   40: ['missing_hiring_manager'],
   45: ['missing_hiring_manager', 'missing_status_date'],
   46: ['missing_status_date'],
-  48: ['conflicting_rows'],
 };
 
 const sources: [string, () => Analysis][] = [
@@ -57,7 +53,14 @@ for (const [label, load] of sources) {
       const a = load();
       expect(a.totalRows).toBe(47);
       expect(a.applications).toHaveLength(47);
-      expect(a.counts).toEqual({ stuck: 27, needs_check: 9, not_yet_stuck: 6, closed: 4, duplicate: 1 });
+      expect(a.counts).toEqual({
+        stuck: 26,
+        needs_check: 6,
+        not_yet_stuck: 8,
+        closed: 4,
+        duplicate: 1,
+        superseded: 2,
+      });
       expect(sumCounts(a)).toBe(47);
       expect(a.asOf).toBe(AS_OF);
     });
@@ -83,11 +86,20 @@ for (const [label, load] of sources) {
       expect(rowNumbers(dana.needsCheck)).toEqual([46]);
     });
 
-    it("Mike Torres's report: 7 stuck, longest wait first, and 4 to check", () => {
+    it("Mike Torres's report: 6 stuck, longest wait first, and 1 to check", () => {
       const mike = reportFor(load(), 'Mike Torres');
-      expect([...rowNumbers(mike.stuck)].sort((x, y) => x - y)).toEqual([3, 5, 6, 7, 13, 26, 27]);
-      expect(rowNumbers(mike.stuck)).toEqual([3, 13, 5, 7, 26, 6, 27]);
-      expect(rowNumbers(mike.needsCheck)).toEqual([4, 24, 25, 48]);
+      expect([...rowNumbers(mike.stuck)].sort((x, y) => x - y)).toEqual([3, 5, 7, 13, 26, 27]);
+      expect(rowNumbers(mike.stuck)).toEqual([3, 13, 5, 7, 26, 27]);
+      expect(rowNumbers(mike.needsCheck)).toEqual([4]);
+    });
+
+    it('superseded rows are on no manager report', () => {
+      const a = load();
+      for (const report of a.managerReports) {
+        const listed = [...rowNumbers(report.stuck), ...rowNumbers(report.needsCheck)];
+        expect(listed, report.manager).not.toContain(6);
+        expect(listed, report.manager).not.toContain(25);
+      }
     });
 
     it('6 stuck rows have no hiring manager', () => {
@@ -96,20 +108,28 @@ for (const [label, load] of sources) {
       expect(rowNumbers(noManagerStuck)).toEqual([10, 18, 21, 22, 32, 35]);
     });
 
-    it('needs_check, not_yet_stuck, closed and duplicate rows are the agreed ones', () => {
+    it('stuck rows are the agreed 26', () => {
       const a = load();
-      expect(rowsWithOutcome(a, 'needs_check')).toEqual([4, 8, 24, 25, 28, 40, 45, 46, 48]);
-      expect(rowsWithOutcome(a, 'not_yet_stuck')).toEqual([12, 16, 17, 19, 23, 30]);
+      expect(rowsWithOutcome(a, 'stuck')).toEqual([
+        2, 3, 5, 7, 9, 10, 13, 14, 15, 18, 20, 21, 22, 26, 27, 32, 33, 34, 35, 36, 37, 39, 41, 42, 43, 44,
+      ]);
+    });
+
+    it('needs_check, not_yet_stuck, closed, duplicate and superseded rows are the agreed ones', () => {
+      const a = load();
+      expect(rowsWithOutcome(a, 'needs_check')).toEqual([4, 8, 28, 40, 45, 46]);
+      expect(rowsWithOutcome(a, 'not_yet_stuck')).toEqual([12, 16, 17, 19, 23, 24, 30, 48]);
       expect(rowsWithOutcome(a, 'closed')).toEqual([11, 29, 31, 38]);
       expect(rowsWithOutcome(a, 'duplicate')).toEqual([47]);
       expect(row(a, 47).duplicateOfRow).toBe(5);
       expect(row(a, 47).issues).toEqual([]);
+      expect(rowsWithOutcome(a, 'superseded')).toEqual([6, 25]);
     });
 
-    it('the office manager Please check list has the agreed 21 rows', () => {
+    it('the office manager Please check list has the agreed 17 rows', () => {
       const a = load();
       expect(rowNumbers(a.needsCheck)).toEqual([
-        2, 3, 4, 6, 7, 8, 10, 13, 18, 20, 21, 22, 24, 25, 28, 32, 35, 40, 45, 46, 48,
+        2, 3, 4, 7, 8, 10, 13, 18, 20, 21, 22, 28, 32, 35, 40, 45, 46,
       ]);
     });
 
@@ -121,15 +141,38 @@ for (const [label, load] of sources) {
       }
     });
 
-    it('conflicting rows point to each other', () => {
+    it('rows 6 and 25 are superseded by the later rows 48 and 24, which are not yet stuck', () => {
       const a = load();
-      expect(row(a, 6).conflictsWithRows).toEqual([48]);
-      expect(row(a, 48).conflictsWithRows).toEqual([6]);
-      expect(row(a, 24).conflictsWithRows).toEqual([25]);
-      expect(row(a, 25).conflictsWithRows).toEqual([24]);
-      // Same email, different job: not a conflict.
-      expect(row(a, 7).conflictsWithRows).toEqual([]);
-      expect(row(a, 3).conflictsWithRows).toEqual([]);
+      // Rosa Lopez, Plumber: Interview Scheduled on 17 Nov (row 6), New candidate on 28 Nov (row 48).
+      expect(row(a, 6).outcome).toBe('superseded');
+      expect(row(a, 6).supersededByRow).toBe(48);
+      expect(row(a, 48).outcome).toBe('not_yet_stuck');
+      expect(row(a, 48).daysInStatus).toBe(2);
+      // Tara Reyes, HVAC Technician: New candidate on 30 Nov (row 24), Offer Sent on 24 Nov (row 25).
+      expect(row(a, 25).outcome).toBe('superseded');
+      expect(row(a, 25).supersededByRow).toBe(24);
+      expect(row(a, 24).outcome).toBe('not_yet_stuck');
+      expect(row(a, 24).daysInStatus).toBe(0);
+      for (const n of [6, 25]) {
+        expect(row(a, n).issues, `row ${n}`).toEqual([]);
+        expect(row(a, n).conflictsWithRows, `row ${n}`).toEqual([]);
+        expect(row(a, n).reason, `row ${n}`).toBeNull();
+        expect(row(a, n).nextAction, `row ${n}`).toBeNull();
+      }
+    });
+
+    it('no other row is superseded, and no row is in conflict', () => {
+      const a = load();
+      for (const app of a.applications) {
+        if (app.rowNumber !== 6 && app.rowNumber !== 25) {
+          expect(app.supersededByRow, `row ${app.rowNumber}`).toBeNull();
+        }
+        expect(app.conflictsWithRows, `row ${app.rowNumber}`).toEqual([]);
+        expect(issueCodes(app), `row ${app.rowNumber}`).not.toContain('conflicting_rows');
+      }
+      // Same email, different job: separate applications (Rosa Lopez row 7, Lena Lee rows 3, 21, 26).
+      expect(row(a, 7).outcome).toBe('stuck');
+      expect(row(a, 3).outcome).toBe('stuck');
     });
 
     it('counts days as agreed', () => {
@@ -197,6 +240,7 @@ describe('sample export: Excel and CSV give the same analysis', () => {
         nextAction: x.nextAction,
         issues: issueCodes(x),
         duplicateOfRow: x.duplicateOfRow,
+        supersededByRow: x.supersededByRow,
         conflictsWithRows: x.conflictsWithRows,
       }));
     expect(strip(fromCsv)).toEqual(strip(fromExcel));

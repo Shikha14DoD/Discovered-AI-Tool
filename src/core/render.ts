@@ -19,9 +19,10 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
   not_yet_stuck: 'Not yet stuck',
   closed: 'Closed (Rejected, Hired or Withdrawn)',
   duplicate: 'Identical duplicate (counted once)',
+  superseded: 'Superseded by a later row',
 };
 
-export const OUTCOME_ORDER: Outcome[] = ['stuck', 'needs_check', 'not_yet_stuck', 'closed', 'duplicate'];
+export const OUTCOME_ORDER: Outcome[] = ['stuck', 'needs_check', 'not_yet_stuck', 'closed', 'duplicate', 'superseded'];
 
 // ---------------------------------------------------------------- shared pieces
 
@@ -227,6 +228,33 @@ export function renderOfficeManagerReportHtml(analysis: Analysis): string {
         ['Row', 'Candidate', 'Job', 'Same as row'],
         duplicates.map((a) => [String(a.rowNumber), cell(a.candidateName), cell(a.jobTitle), String(a.duplicateOfRow ?? '')]),
         [0, 3],
+      ),
+    );
+  }
+
+  const superseded = analysis.applications.filter((a) => a.outcome === 'superseded');
+  if (superseded.length > 0) {
+    const byRow = new Map(analysis.applications.map((a) => [a.rowNumber, a]));
+    parts.push(`<h2 style="${H2}">Rows replaced by a later row (${superseded.length})</h2>`);
+    parts.push(
+      `<p style="${P}">Each of these rows is an older row for the same email address and job title. A row with a later status date replaced it, so only the later row is assessed.</p>`,
+    );
+    parts.push(
+      table(
+        ['Row', 'Candidate', 'Job', 'Status', 'Status date', 'Replaced by row', 'Status of that row'],
+        superseded.map((a) => {
+          const replacement = a.supersededByRow === null ? undefined : byRow.get(a.supersededByRow);
+          return [
+            String(a.rowNumber),
+            cell(a.candidateName),
+            cell(a.jobTitle),
+            statusHtml(a),
+            cell(a.statusDateText),
+            String(a.supersededByRow ?? ''),
+            replacement ? statusHtml(replacement) : '&mdash;',
+          ];
+        }),
+        [0, 5],
       ),
     );
   }

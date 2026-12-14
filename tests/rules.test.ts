@@ -91,6 +91,14 @@ describe('timed statuses: stuck at 8 or more days', () => {
         person({ status: 'Offer Sent', statusDate: '10 November 2026' }),
         person({ status: 'Offer Sent', statusDate: '11/10/2026' }),
         person({ status: 'Offer Sent', statusDate: '  2026-11-10 ' }),
+        person({ status: 'Offer Sent', statusDate: '2026/11/10' }),
+        person({ status: 'Offer Sent', statusDate: '2026.11.10' }),
+        person({ status: 'Offer Sent', statusDate: '11-10-2026' }),
+        person({ status: 'Offer Sent', statusDate: '11.10.2026' }),
+        person({ status: 'Offer Sent', statusDate: '11/10/26' }),
+        person({ status: 'Offer Sent', statusDate: '10th November 2026' }),
+        person({ status: 'Offer Sent', statusDate: 'Nov 10, 2026' }),
+        person({ status: 'Offer Sent', statusDate: '2026-11-10 14:30' }),
       ]),
       AS_OF,
     );
@@ -147,12 +155,12 @@ describe('statuses stuck at any age (Assessment Completed, Interview Requested)'
         expect(issueCodes(app)).toEqual(['future_status_date']);
       });
 
-      it('is stuck with unknown days when the date is valid only day first', () => {
+      it('reads a date valid only day first (25/11/2026) and counts its days, with no issue', () => {
         const { app } = one({ status, statusDate: '25/11/2026' });
-        expect(app.daysInStatus).toBeNull();
-        expect(app.statusDate).toBeNull();
+        expect(app.statusDate).toBe('2026-11-25');
+        expect(app.daysInStatus).toBe(5);
         expectStuckWording(app);
-        expect(issueCodes(app)).toEqual(['day_first_status_date']);
+        expect(app.issues).toEqual([]);
       });
 
       it('is stuck with unknown days when the date cannot be read', () => {
@@ -175,17 +183,59 @@ describe('date problems on timed statuses', () => {
     expect(issueCodes(app)).toEqual(['future_status_date']);
   });
 
-  it('a day-first date (25/11/2026) is not accepted and sends the row to Please check', () => {
-    const { app } = one({ status: 'Send Assessment', statusDate: '25/11/2026' });
-    expect(app.outcome).toBe('needs_check');
-    expect(app.statusDate).toBeNull();
-    expect(issueCodes(app)).toEqual(['day_first_status_date']);
+  it('a date valid only day first (25/11/2026) is read as 25 November, with no issue', () => {
+    const { app, analysis } = one({ status: 'Send Assessment', statusDate: '25/11/2026' });
+    expect(app.statusDate).toBe('2026-11-25');
+    expect(app.statusDateText).toBe('25/11/2026');
+    expect(app.daysInStatus).toBe(5);
+    expect(app.outcome).toBe('not_yet_stuck');
+    expect(app.issues).toEqual([]);
+    expect(analysis.needsCheck).toEqual([]);
+  });
+
+  it('a day-first date old enough to be stuck is stuck: 13/11/2026 is 17 days', () => {
+    const { app } = one({ status: 'Offer Sent', statusDate: '13/11/2026' });
+    expect(app.statusDate).toBe('2026-11-13');
+    expect(app.daysInStatus).toBe(17);
+    expectStuckWording(app);
   });
 
   it('an impossible date (02/30/2026) sends the row to Please check', () => {
     const { app } = one({ status: 'New candidate', statusDate: '02/30/2026' });
     expect(app.outcome).toBe('needs_check');
     expect(issueCodes(app)).toEqual(['invalid_status_date']);
+  });
+
+  it('a date impossible both ways round (31/02/2026) sends the row to Please check', () => {
+    const { app } = one({ status: 'New candidate', statusDate: '31/02/2026' });
+    expect(app.outcome).toBe('needs_check');
+    expect(app.statusDate).toBeNull();
+    expect(issueCodes(app)).toEqual(['invalid_status_date']);
+  });
+
+  it('a day-first date after the as-of date is in the future', () => {
+    const { app } = one({ status: 'New candidate', statusDate: '15/12/2026' });
+    expect(app.statusDate).toBeNull();
+    expect(issueCodes(app)).toEqual(['future_status_date']);
+  });
+
+  it('reads each date on its own, with no detection across the file', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ status: 'Offer Sent', statusDate: '25/11/2026' }), // day first only
+        person({ status: 'Offer Sent', statusDate: '11/12/2026' }), // both ways: month first
+        person({ status: 'Offer Sent', statusDate: '13/11/2026' }), // day first only
+        person({ status: 'Offer Sent', statusDate: '05/11/2026' }), // both ways: month first
+      ]),
+      AS_OF,
+    );
+    expect(analysis.applications.map((a) => a.statusDate)).toEqual([
+      '2026-11-25',
+      '2026-11-12',
+      '2026-11-13',
+      '2026-05-11',
+    ]);
+    expect(analysis.applications.every((a) => a.issues.length === 0)).toBe(true);
   });
 
   it('a date of today is not in the future', () => {
@@ -270,6 +320,110 @@ describe('status spelling', () => {
     expect(app.statusText).toBe('On hold');
     expect(app.reason).toBeNull();
     expect(issueCodes(app)).toEqual(['unknown_status']);
+  });
+
+  it('"Assessment Complete" is read as Assessment Completed, silently: stuck at any age, text kept, no issue', () => {
+    const { app, analysis } = one({ status: 'Assessment Complete', statusDate: AS_OF });
+    expect(app.status).toBe('Assessment Completed');
+    expect(app.statusText).toBe('Assessment Complete');
+    expect(app.daysInStatus).toBe(0);
+    expectStuckWording(app);
+    expect(app.issues).toEqual([]);
+    expect(analysis.needsCheck).toEqual([]);
+  });
+
+  it('punctuation and close spellings of active statuses are read silently; closed statuses by exact letters', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ status: 'assessment-completed', statusDate: daysBefore(AS_OF, 1) }), // 2
+        person({ status: 'Offer sent.', statusDate: daysBefore(AS_OF, 9) }), // 3
+        person({ status: 'Interview Schedule', statusDate: daysBefore(AS_OF, 3) }), // 4
+        person({ status: 'REJECTED', statusDate: daysBefore(AS_OF, 3) }), // 5
+        person({ status: 'With-drawn', statusDate: daysBefore(AS_OF, 3), hiringManager: '' }), // 6
+      ]),
+      AS_OF,
+    );
+    expect(analysis.applications.map((a) => a.status)).toEqual([
+      'Assessment Completed',
+      'Offer Sent',
+      'Interview Scheduled',
+      'Rejected',
+      'Withdrawn',
+    ]);
+    expect(analysis.applications.map((a) => a.statusText)).toEqual([
+      'assessment-completed',
+      'Offer sent.',
+      'Interview Schedule',
+      'REJECTED',
+      'With-drawn',
+    ]);
+    expect(analysis.applications.map((a) => a.outcome)).toEqual([
+      'stuck',
+      'stuck',
+      'not_yet_stuck',
+      'closed',
+      'closed',
+    ]);
+    for (const app of analysis.applications) expect(app.issues, `row ${app.rowNumber}`).toEqual([]);
+    expect(analysis.needsCheck).toEqual([]);
+  });
+
+  it('"Fired" is not read as Hired: the row stays in Please check and is not counted as closed', () => {
+    const { app, analysis } = one({ status: 'Fired', statusDate: daysBefore(AS_OF, 3) });
+    expect(app.status).toBeNull();
+    expect(app.statusText).toBe('Fired');
+    expect(app.outcome).toBe('needs_check');
+    expect(issueCodes(app)).toEqual(['unknown_status']);
+    expect(analysis.counts.closed).toBe(0);
+    expect(analysis.counts.needs_check).toBe(1);
+    expect(rowNumbers(analysis.needsCheck)).toEqual([2]);
+    expect(rowNumbers(reportFor(analysis, 'Dana Wu').needsCheck)).toEqual([2]);
+  });
+
+  it('a typo in a closed status never closes an application', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ status: 'Rejectd', statusDate: daysBefore(AS_OF, 3) }),
+        person({ status: 'Withdrew', statusDate: daysBefore(AS_OF, 3) }),
+        person({ status: 'Hiredd', statusDate: daysBefore(AS_OF, 3) }),
+      ]),
+      AS_OF,
+    );
+    for (const app of analysis.applications) {
+      expect(app.status, `row ${app.rowNumber}`).toBeNull();
+      expect(app.outcome, `row ${app.rowNumber}`).toBe('needs_check');
+      expect(issueCodes(app), `row ${app.rowNumber}`).toEqual(['unknown_status']);
+    }
+    expect(analysis.counts.closed).toBe(0);
+    expect(rowNumbers(analysis.needsCheck)).toEqual([2, 3, 4]);
+  });
+
+  it('a "Fired" row is checked for every data problem, unlike a closed row', () => {
+    const analysis = analyse(makeTable([person({ status: 'Fired', statusDate: '', hiringManager: '' })]), AS_OF);
+    expect(row(analysis, 2).outcome).toBe('needs_check');
+    expect(issueCodes(row(analysis, 2))).toEqual(['missing_hiring_manager', 'missing_status_date', 'unknown_status']);
+  });
+
+  it('"Interview Invited" is not recognised: unknown_status, never stuck', () => {
+    const { app } = one({ status: 'Interview Invited', statusDate: daysBefore(AS_OF, 30) });
+    expect(app.status).toBeNull();
+    expect(app.statusText).toBe('Interview Invited');
+    expect(app.outcome).toBe('needs_check');
+    expect(issueCodes(app)).toEqual(['unknown_status']);
+  });
+
+  it('"Hire" (fewer than 5 letters) is not recognised: unknown_status', () => {
+    const { app } = one({ status: 'Hire', statusDate: daysBefore(AS_OF, 30) });
+    expect(app.status).toBeNull();
+    expect(app.outcome).toBe('needs_check');
+    expect(issueCodes(app)).toEqual(['unknown_status']);
+  });
+
+  it('a corrected status that expects a score still needs one', () => {
+    const { app } = one({ status: 'Interview Request', statusDate: AS_OF, assessmentScore: '' });
+    expect(app.status).toBe('Interview Requested');
+    expect(app.outcome).toBe('stuck');
+    expect(issueCodes(app)).toEqual(['missing_assessment_score']);
   });
 
   it('a blank status is never stuck and goes to Please check', () => {
@@ -409,7 +563,14 @@ describe('duplicates', () => {
     expect(dup.issues).toEqual([]);
     expect(dup.conflictsWithRows).toEqual([]);
     expect(rowNumbers(reportFor(analysis, 'Dana Wu').stuck)).toEqual([2]);
-    expect(analysis.counts).toEqual({ stuck: 1, needs_check: 0, not_yet_stuck: 0, closed: 0, duplicate: 1 });
+    expect(analysis.counts).toEqual({
+      stuck: 1,
+      needs_check: 0,
+      not_yet_stuck: 0,
+      closed: 0,
+      duplicate: 1,
+      superseded: 0,
+    });
   });
 
   it('ignores capitalisation, surrounding spaces and repeated spaces when comparing', () => {
@@ -484,40 +645,415 @@ describe('duplicates', () => {
   });
 });
 
-describe('conflicting rows (same email and job, different details)', () => {
-  it('marks both rows and judges each normally', () => {
+/** Fields every superseded row must have, whatever its own data. */
+function expectSuperseded(app: Application, byRow: number): void {
+  expect(app.outcome, `row ${app.rowNumber}`).toBe('superseded');
+  expect(app.supersededByRow, `row ${app.rowNumber}`).toBe(byRow);
+  expect(app.issues, `row ${app.rowNumber}`).toEqual([]);
+  expect(app.reason, `row ${app.rowNumber}`).toBeNull();
+  expect(app.nextAction, `row ${app.rowNumber}`).toBeNull();
+  expect(app.conflictsWithRows, `row ${app.rowNumber}`).toEqual([]);
+  expect(app.duplicateOfRow, `row ${app.rowNumber}`).toBeNull();
+}
+
+/** Every manager report's row numbers, stuck and Please check together. */
+function listedRows(analysis: Analysis): number[] {
+  return analysis.managerReports.flatMap((r) => [...rowNumbers(r.stuck), ...rowNumbers(r.needsCheck)]);
+}
+
+const sorted = (numbers: number[]) => [...numbers].sort((x, y) => x - y);
+
+describe('several rows for the same application: one row has the latest date', () => {
+  it('Assessment Completed on 10 November then Rejected on 20 November: superseded and closed, nothing stuck', () => {
     const analysis = analyse(
       makeTable([
+        person({ email: 'sam@example.com', jobTitle: 'Plumber', status: 'Assessment Completed', statusDate: '2026-11-10' }),
+        person({ email: 'sam@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-20' }),
+      ]),
+      AS_OF,
+    );
+    expectSuperseded(row(analysis, 2), 3);
+    const current = row(analysis, 3);
+    expect(current.outcome).toBe('closed');
+    expect(current.issues).toEqual([]);
+    expect(current.supersededByRow).toBeNull();
+    expect(current.conflictsWithRows).toEqual([]);
+    expect(analysis.counts).toEqual({
+      stuck: 0,
+      needs_check: 0,
+      not_yet_stuck: 0,
+      closed: 1,
+      duplicate: 0,
+      superseded: 1,
+    });
+    expect(analysis.needsCheck).toEqual([]);
+    const dana = reportFor(analysis, 'Dana Wu');
+    expect(dana.stuck).toEqual([]);
+    expect(dana.needsCheck).toEqual([]);
+  });
+
+  it('Send Assessment on 5 November then Offer Sent on 28 November: the first is superseded, the second is judged', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ email: 'ola@example.com', jobTitle: 'Electrician', status: 'Send Assessment', statusDate: '2026-11-05' }),
+        person({ email: 'ola@example.com', jobTitle: 'Electrician', status: 'Offer Sent', statusDate: '2026-11-28' }),
+      ]),
+      AS_OF,
+    );
+    expectSuperseded(row(analysis, 2), 3);
+    const current = row(analysis, 3);
+    expect(current.outcome).toBe('not_yet_stuck');
+    expect(current.daysInStatus).toBe(2);
+    expect(current.issues).toEqual([]);
+    expect(current.conflictsWithRows).toEqual([]);
+    expect(analysis.needsCheck).toEqual([]);
+    expect(listedRows(analysis)).toEqual([]);
+  });
+
+  it('the latest row is judged normally: stuck when old enough, and listed once', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ email: 'kit@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-01' }),
+        person({ email: 'kit@example.com', jobTitle: 'Plumber', status: 'Interview Scheduled', statusDate: '2026-11-12' }),
+      ]),
+      AS_OF,
+    );
+    expectSuperseded(row(analysis, 2), 3);
+    const current = row(analysis, 3);
+    expect(current.daysInStatus).toBe(18);
+    expectStuckWording(current);
+    expect(current.issues).toEqual([]);
+    expect(rowNumbers(reportFor(analysis, 'Dana Wu').stuck)).toEqual([3]);
+    expect(reportFor(analysis, 'Dana Wu').needsCheck).toEqual([]);
+  });
+
+  it('the latest row keeps its own data problems, but gets no conflicting_rows issue', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ email: 'lu@example.com', jobTitle: 'Plumber', status: 'Send Assessment', statusDate: '2026-11-01' }),
         person({
-          email: 'rosa@example.com',
+          email: 'lu@example.com',
           jobTitle: 'Plumber',
-          status: 'Interview Scheduled',
-          statusDate: daysBefore(AS_OF, 13),
-        }),
-        person({
-          email: 'ROSA@example.com',
-          jobTitle: 'plumber',
-          status: 'New candidate',
-          statusDate: daysBefore(AS_OF, 2),
+          status: 'Offer Sent',
+          statusDate: '2026-11-27',
+          assessmentScore: '',
+          hiringManager: '',
         }),
       ]),
       AS_OF,
     );
-    const first = row(analysis, 2);
-    const second = row(analysis, 3);
-    expect(first.outcome).toBe('stuck');
-    expect(issueCodes(first)).toEqual(['conflicting_rows']);
-    expect(first.conflictsWithRows).toEqual([3]);
-    expect(second.outcome).toBe('needs_check');
-    expect(issueCodes(second)).toEqual(['conflicting_rows']);
-    expect(second.conflictsWithRows).toEqual([2]);
-    expect(rowNumbers(analysis.needsCheck)).toEqual([2, 3]);
-    const dana = reportFor(analysis, 'Dana Wu');
-    expect(rowNumbers(dana.stuck)).toEqual([2]);
-    expect(rowNumbers(dana.needsCheck)).toEqual([3]);
+    expectSuperseded(row(analysis, 2), 3);
+    expect(row(analysis, 3).outcome).toBe('needs_check');
+    expect(issueCodes(row(analysis, 3))).toEqual(['missing_assessment_score', 'missing_hiring_manager']);
+    expect(rowNumbers(analysis.needsCheck)).toEqual([3]);
   });
 
-  it('lists every other conflicting row', () => {
+  it('the latest row can come before the older row in the file', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ email: 'mo@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-28' }),
+        person({ email: 'mo@example.com', jobTitle: 'Plumber', status: 'Assessment Completed', statusDate: '2026-11-03' }),
+      ]),
+      AS_OF,
+    );
+    expectSuperseded(row(analysis, 3), 2);
+    expect(row(analysis, 2).outcome).toBe('not_yet_stuck');
+    expect(row(analysis, 2).supersededByRow).toBeNull();
+  });
+
+  it('a closed row can be superseded by a later active row, which is then judged', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ email: 'ned@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-01' }),
+        person({ email: 'ned@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-20' }),
+      ]),
+      AS_OF,
+    );
+    expectSuperseded(row(analysis, 2), 3);
+    expect(row(analysis, 3).daysInStatus).toBe(10);
+    expectStuckWording(row(analysis, 3));
+    expect(row(analysis, 3).issues).toEqual([]);
+    expect(analysis.counts.closed).toBe(0);
+  });
+
+  it('a group of only closed rows: the older is superseded and the latest is closed', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ email: 'oz@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-01' }),
+        person({ email: 'oz@example.com', jobTitle: 'Plumber', status: 'Hired', statusDate: '2026-11-20' }),
+      ]),
+      AS_OF,
+    );
+    expectSuperseded(row(analysis, 2), 3);
+    expect(row(analysis, 3).outcome).toBe('closed');
+    expect(row(analysis, 3).issues).toEqual([]);
+  });
+
+  it('a group of three rows: both older rows point to the latest, wherever it is in the file', () => {
+    const base = { email: 'pat@example.com', jobTitle: 'HVAC Technician' };
+    const analysis = analyse(
+      makeTable([
+        person({ ...base, status: 'New candidate', statusDate: '2026-11-02' }), // 2
+        person({ ...base, status: 'Offer Sent', statusDate: '2026-11-25' }), // 3: latest
+        person({ ...base, status: 'Assessment Completed', statusDate: '2026-11-14', assessmentScore: '' }), // 4
+      ]),
+      AS_OF,
+    );
+    expectSuperseded(row(analysis, 2), 3);
+    expectSuperseded(row(analysis, 4), 3);
+    expect(row(analysis, 3).outcome).toBe('not_yet_stuck');
+    expect(row(analysis, 3).conflictsWithRows).toEqual([]);
+    expect(analysis.counts.superseded).toBe(2);
+    expect(analysis.counts.not_yet_stuck).toBe(1);
+    expect(sumCounts(analysis)).toBe(3);
+    expect(analysis.needsCheck).toEqual([]);
+  });
+
+  it('a group of three rows where the latest is closed: nothing is stuck or checked', () => {
+    const base = { email: 'quin@example.com', jobTitle: 'Plumber' };
+    const analysis = analyse(
+      makeTable([
+        person({ ...base, status: 'Send Assessment', statusDate: '2026-10-01' }),
+        person({ ...base, status: 'Interview Requested', statusDate: '2026-10-20', assessmentScore: '' }),
+        person({ ...base, status: 'Withdrawn', statusDate: '2026-11-02' }),
+      ]),
+      AS_OF,
+    );
+    expectSuperseded(row(analysis, 2), 4);
+    expectSuperseded(row(analysis, 3), 4);
+    expect(row(analysis, 4).outcome).toBe('closed');
+    expect(analysis.counts).toEqual({
+      stuck: 0,
+      needs_check: 0,
+      not_yet_stuck: 0,
+      closed: 1,
+      duplicate: 0,
+      superseded: 2,
+    });
+    expect(analysis.needsCheck).toEqual([]);
+    expect(listedRows(analysis)).toEqual([]);
+  });
+
+  it('superseded rows are not checked for data problems, and are on no list', () => {
+    const analysis = analyse(
+      makeTable([
+        person({
+          email: 'rae@example.com',
+          jobTitle: 'Plumber',
+          candidateName: '',
+          hiringManager: 'Mike Torres',
+          status: 'Assessment Completed',
+          statusDate: '2026-11-01',
+          assessmentScore: '',
+        }),
+        person({ email: 'rae@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-29' }),
+      ]),
+      AS_OF,
+    );
+    expectSuperseded(row(analysis, 2), 3);
+    expect(analysis.needsCheck).toEqual([]);
+    expect(listedRows(analysis)).toEqual([]);
+  });
+
+  it('groups by email and job title ignoring capitalisation and extra spaces', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ email: 'Rosa@Example.com', jobTitle: 'Office Assistant', status: 'Interview Scheduled', statusDate: '2026-11-10' }),
+        person({ email: ' rosa@example.COM ', jobTitle: ' office   assistant ', status: 'New candidate', statusDate: '2026-11-28' }),
+      ]),
+      AS_OF,
+    );
+    expectSuperseded(row(analysis, 2), 3);
+    expect(row(analysis, 3).outcome).toBe('not_yet_stuck');
+  });
+
+  it('separate applications in one file are resolved separately', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ email: 'a@example.com', jobTitle: 'Plumber', status: 'Send Assessment', statusDate: '2026-11-01' }), // 2
+        person({ email: 'b@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-11-25' }), // 3: latest for b
+        person({ email: 'a@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-11-15' }), // 4: latest for a
+        person({ email: 'b@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-03' }), // 5
+        person({ email: 'a@example.com', jobTitle: 'Electrician', status: 'New candidate', statusDate: '2026-11-29' }), // 6: other job
+      ]),
+      AS_OF,
+    );
+    expectSuperseded(row(analysis, 2), 4);
+    expectSuperseded(row(analysis, 5), 3);
+    expect(row(analysis, 4).outcome).toBe('stuck');
+    expect(row(analysis, 3).outcome).toBe('not_yet_stuck');
+    expect(row(analysis, 6).outcome).toBe('not_yet_stuck');
+    expect(row(analysis, 6).supersededByRow).toBeNull();
+    expect(analysis.counts.superseded).toBe(2);
+  });
+
+  it('rows that are not superseded have supersededByRow null', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ status: 'Assessment Completed' }),
+        person({ status: 'On hold' }),
+        person({ status: 'Hired' }),
+      ]),
+      AS_OF,
+    );
+    for (const app of analysis.applications) expect(app.supersededByRow, `row ${app.rowNumber}`).toBeNull();
+    expect(analysis.counts.superseded).toBe(0);
+  });
+});
+
+describe('several rows for the same application: the current row cannot be told', () => {
+  it('a tie on the latest date: each active row is judged on its own and conflicts with every other row', () => {
+    const base = { email: 'tie@example.com', jobTitle: 'Plumber' };
+    const analysis = analyse(
+      makeTable([
+        person({ ...base, status: 'Interview Scheduled', statusDate: '2026-11-10' }), // 2: older, but not superseded
+        person({ ...base, status: 'New candidate', statusDate: '2026-11-25' }), // 3
+        person({ ...base, status: 'Offer Sent', statusDate: '2026-11-25' }), // 4
+      ]),
+      AS_OF,
+    );
+    expect(row(analysis, 2).outcome).toBe('stuck');
+    expect(row(analysis, 3).outcome).toBe('needs_check');
+    expect(row(analysis, 4).outcome).toBe('needs_check');
+    expect(sorted(row(analysis, 2).conflictsWithRows)).toEqual([3, 4]);
+    expect(sorted(row(analysis, 3).conflictsWithRows)).toEqual([2, 4]);
+    expect(sorted(row(analysis, 4).conflictsWithRows)).toEqual([2, 3]);
+    for (const n of [2, 3, 4]) {
+      expect(issueCodes(row(analysis, n)), `row ${n}`).toEqual(['conflicting_rows']);
+      expect(row(analysis, n).supersededByRow, `row ${n}`).toBeNull();
+    }
+    expect(analysis.counts.superseded).toBe(0);
+    expect(rowNumbers(analysis.needsCheck)).toEqual([2, 3, 4]);
+    const dana = reportFor(analysis, 'Dana Wu');
+    expect(rowNumbers(dana.stuck)).toEqual([2]);
+    expect(rowNumbers(dana.needsCheck)).toEqual([3, 4]);
+  });
+
+  it('a closed row sharing the latest date: the active row conflicts with it; the closed row stays closed with no issues', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ email: 'z@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-20' }),
+        person({ email: 'z@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-20' }),
+      ]),
+      AS_OF,
+    );
+    expect(row(analysis, 2).outcome).toBe('closed');
+    expect(row(analysis, 2).issues).toEqual([]);
+    expect(row(analysis, 2).supersededByRow).toBeNull();
+    expect(row(analysis, 3).outcome).toBe('stuck');
+    expect(issueCodes(row(analysis, 3))).toEqual(['conflicting_rows']);
+    expect(row(analysis, 3).conflictsWithRows).toEqual([2]);
+    expect(rowNumbers(analysis.needsCheck)).toEqual([3]);
+  });
+
+  it('closed rows sharing the latest date only: both stay closed with no issues', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ email: 'cc@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-20' }),
+        person({ email: 'cc@example.com', jobTitle: 'Plumber', status: 'Withdrawn', statusDate: '2026-11-20' }),
+      ]),
+      AS_OF,
+    );
+    for (const n of [2, 3]) {
+      expect(row(analysis, n).outcome).toBe('closed');
+      expect(row(analysis, n).issues).toEqual([]);
+    }
+    expect(analysis.counts.superseded).toBe(0);
+    expect(analysis.needsCheck).toEqual([]);
+  });
+
+  it('a blank date in the group: no row is superseded, and every active row conflicts', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ email: 'bd@example.com', jobTitle: 'Plumber', status: 'Interview Requested', statusDate: '' }),
+        person({ email: 'bd@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-28' }),
+      ]),
+      AS_OF,
+    );
+    const blank = row(analysis, 2);
+    expect(blank.daysInStatus).toBeNull();
+    expectStuckWording(blank);
+    expect(issueCodes(blank)).toEqual(['conflicting_rows', 'missing_status_date']);
+    expect(blank.conflictsWithRows).toEqual([3]);
+    const dated = row(analysis, 3);
+    expect(dated.outcome).toBe('needs_check');
+    expect(issueCodes(dated)).toEqual(['conflicting_rows']);
+    expect(dated.conflictsWithRows).toEqual([2]);
+    expect(analysis.counts.superseded).toBe(0);
+    expect(rowNumbers(analysis.needsCheck)).toEqual([2, 3]);
+  });
+
+  it('an unreadable date on an older row also prevents superseding', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ email: 'ud@example.com', jobTitle: 'Plumber', status: 'Send Assessment', statusDate: 'TBD' }),
+        person({ email: 'ud@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-11-10' }),
+      ]),
+      AS_OF,
+    );
+    expect(row(analysis, 2).outcome).toBe('needs_check');
+    expect(issueCodes(row(analysis, 2))).toEqual(['conflicting_rows', 'invalid_status_date']);
+    expect(row(analysis, 3).outcome).toBe('stuck');
+    expect(issueCodes(row(analysis, 3))).toEqual(['conflicting_rows']);
+    expect(analysis.counts.superseded).toBe(0);
+  });
+
+  it('a future date in the group is not usable, so it is not taken as the latest', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ email: 'fd@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-20' }),
+        person({ email: 'fd@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-12-05' }),
+      ]),
+      AS_OF,
+    );
+    const older = row(analysis, 2);
+    expect(older.daysInStatus).toBe(10);
+    expectStuckWording(older);
+    expect(issueCodes(older)).toEqual(['conflicting_rows']);
+    expect(older.conflictsWithRows).toEqual([3]);
+    const future = row(analysis, 3);
+    expect(future.outcome).toBe('needs_check');
+    expect(future.statusDate).toBeNull();
+    expect(issueCodes(future)).toEqual(['conflicting_rows', 'future_status_date']);
+    expect(future.conflictsWithRows).toEqual([2]);
+    expect(analysis.counts.superseded).toBe(0);
+  });
+
+  it('a closed row without a usable date also prevents superseding; it stays closed with no issues', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ email: 'cd@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '' }),
+        person({ email: 'cd@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-28' }),
+      ]),
+      AS_OF,
+    );
+    expect(row(analysis, 2).outcome).toBe('closed');
+    expect(row(analysis, 2).issues).toEqual([]);
+    expect(row(analysis, 3).outcome).toBe('needs_check');
+    expect(issueCodes(row(analysis, 3))).toEqual(['conflicting_rows']);
+    expect(row(analysis, 3).conflictsWithRows).toEqual([2]);
+    expect(analysis.counts.superseded).toBe(0);
+  });
+
+  it('conflictsWithRows of an active row includes closed rows of the group', () => {
+    const base = { email: 'mix@example.com', jobTitle: 'Plumber' };
+    const analysis = analyse(
+      makeTable([
+        person({ ...base, status: 'Hired', statusDate: '2026-11-01' }), // 2
+        person({ ...base, status: 'Offer Sent', statusDate: '' }), // 3: no date
+        person({ ...base, status: 'New candidate', statusDate: '2026-11-28' }), // 4
+      ]),
+      AS_OF,
+    );
+    expect(row(analysis, 2).outcome).toBe('closed');
+    expect(row(analysis, 2).issues).toEqual([]);
+    expect(sorted(row(analysis, 3).conflictsWithRows)).toEqual([2, 4]);
+    expect(sorted(row(analysis, 4).conflictsWithRows)).toEqual([2, 3]);
+    expect(issueCodes(row(analysis, 3))).toEqual(['conflicting_rows', 'missing_status_date']);
+    expect(issueCodes(row(analysis, 4))).toEqual(['conflicting_rows']);
+  });
+
+  it('three rows on the same day: each conflicts with the other two', () => {
     const base = { email: 'x@example.com', jobTitle: 'Plumber' };
     const analysis = analyse(
       makeTable([
@@ -527,62 +1063,95 @@ describe('conflicting rows (same email and job, different details)', () => {
       ]),
       AS_OF,
     );
-    expect([...row(analysis, 2).conflictsWithRows].sort()).toEqual([3, 4]);
-    expect([...row(analysis, 3).conflictsWithRows].sort()).toEqual([2, 4]);
-    expect([...row(analysis, 4).conflictsWithRows].sort()).toEqual([2, 3]);
+    expect(sorted(row(analysis, 2).conflictsWithRows)).toEqual([3, 4]);
+    expect(sorted(row(analysis, 3).conflictsWithRows)).toEqual([2, 4]);
+    expect(sorted(row(analysis, 4).conflictsWithRows)).toEqual([2, 3]);
   });
+});
 
-  it('the same person applying for different jobs is not a conflict', () => {
+describe('several rows for the same application: what is not grouped', () => {
+  it('the same person applying for different jobs is neither superseded nor in conflict', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'lena@example.com', jobTitle: 'Plumber', candidateName: 'Lena Lee' }),
-        person({ email: 'lena@example.com', jobTitle: 'Electrician', candidateName: 'Lena Lee' }),
+        person({ email: 'lena@example.com', jobTitle: 'Plumber', candidateName: 'Lena Lee', statusDate: '2026-11-25' }),
+        person({ email: 'lena@example.com', jobTitle: 'Electrician', candidateName: 'Lena Lee', statusDate: '2026-11-28' }),
       ]),
       AS_OF,
     );
     for (const app of analysis.applications) {
       expect(app.issues).toEqual([]);
       expect(app.conflictsWithRows).toEqual([]);
+      expect(app.supersededByRow).toBeNull();
       expect(app.outcome).toBe('not_yet_stuck');
     }
   });
 
-  it('rows with a blank email or blank job title are never in conflict', () => {
+  it('rows with a blank email or blank job title are never grouped', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: '', jobTitle: 'Plumber', status: 'New candidate' }),
-        person({ email: '', jobTitle: 'Plumber', status: 'Send Assessment' }),
-        person({ email: 'y@example.com', jobTitle: '', status: 'New candidate' }),
-        person({ email: 'y@example.com', jobTitle: '', status: 'Send Assessment' }),
+        person({ email: '', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-25' }),
+        person({ email: '', jobTitle: 'Plumber', status: 'Send Assessment', statusDate: '2026-11-28' }),
+        person({ email: 'y@example.com', jobTitle: '', status: 'New candidate', statusDate: '2026-11-25' }),
+        person({ email: 'y@example.com', jobTitle: '', status: 'Send Assessment', statusDate: '2026-11-28' }),
+        person({ email: '  ', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-29' }),
       ]),
       AS_OF,
     );
     for (const app of analysis.applications) {
-      expect(app.conflictsWithRows).toEqual([]);
-      expect(issueCodes(app)).not.toContain('conflicting_rows');
+      expect(app.outcome, `row ${app.rowNumber}`).not.toBe('superseded');
+      expect(app.supersededByRow, `row ${app.rowNumber}`).toBeNull();
+      expect(app.conflictsWithRows, `row ${app.rowNumber}`).toEqual([]);
+      expect(issueCodes(app), `row ${app.rowNumber}`).not.toContain('conflicting_rows');
     }
+    expect(analysis.counts.superseded).toBe(0);
   });
 
-  it('a closed row does not conflict with an active row', () => {
+  it('identical duplicates are found first and left out of the group', () => {
+    const older = person({ email: 'w@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-10' });
     const analysis = analyse(
       makeTable([
-        person({ email: 'z@example.com', jobTitle: 'Plumber', status: 'Rejected' }),
-        person({ email: 'z@example.com', jobTitle: 'Plumber', status: 'New candidate' }),
+        older, // 2
+        { ...older }, // 3: duplicate of 2
+        person({ email: 'w@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-11-20' }), // 4
       ]),
       AS_OF,
     );
-    expect(row(analysis, 2).conflictsWithRows).toEqual([]);
-    expect(row(analysis, 3).conflictsWithRows).toEqual([]);
-    expect(row(analysis, 3).outcome).toBe('not_yet_stuck');
+    const dup = row(analysis, 3);
+    expect(dup.outcome).toBe('duplicate');
+    expect(dup.duplicateOfRow).toBe(2);
+    expect(dup.supersededByRow).toBeNull();
+    expect(dup.conflictsWithRows).toEqual([]);
+    expectSuperseded(row(analysis, 2), 4);
+    expect(row(analysis, 4).outcome).toBe('stuck');
+    expect(row(analysis, 4).conflictsWithRows).toEqual([]);
+    expect(analysis.counts.duplicate).toBe(1);
+    expect(analysis.counts.superseded).toBe(1);
   });
 
-  it('a duplicate row is not counted as a conflict', () => {
-    const original = person({ email: 'w@example.com', jobTitle: 'Plumber', status: 'New candidate' });
+  it('a duplicate of the latest row does not create a tie', () => {
+    const latest = person({ email: 'v@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-11-20' });
+    const analysis = analyse(
+      makeTable([
+        person({ email: 'v@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-02' }), // 2
+        latest, // 3
+        { ...latest }, // 4: duplicate of 3
+      ]),
+      AS_OF,
+    );
+    expectSuperseded(row(analysis, 2), 3);
+    expect(row(analysis, 3).outcome).toBe('stuck');
+    expect(row(analysis, 3).issues).toEqual([]);
+    expect(row(analysis, 4).outcome).toBe('duplicate');
+    expect(row(analysis, 4).duplicateOfRow).toBe(3);
+  });
+
+  it('a duplicate pair on the same day as another row still conflicts only with that row', () => {
+    const original = person({ email: 'u@example.com', jobTitle: 'Plumber', status: 'New candidate' });
     const analysis = analyse(
       makeTable([
         original,
         { ...original },
-        person({ email: 'w@example.com', jobTitle: 'Plumber', status: 'Offer Sent' }),
+        person({ email: 'u@example.com', jobTitle: 'Plumber', status: 'Offer Sent' }),
       ]),
       AS_OF,
     );
@@ -698,7 +1267,7 @@ describe('the Please check list and counts', () => {
         dupOf, // 4 needs_check
         { ...dupOf }, // 5 duplicate
         person({ status: 'Rejected', email: '' }), // 6 closed
-        person({ status: 'Send Assessment', statusDate: '25/11/2026' }), // 7 needs_check
+        person({ status: 'Send Assessment', statusDate: '31/02/2026' }), // 7 needs_check
       ]),
       AS_OF,
     );
@@ -719,7 +1288,14 @@ describe('the Please check list and counts', () => {
     expect(analysis.totalRows).toBe(5);
     expect(analysis.applications).toHaveLength(5);
     expect(sumCounts(analysis)).toBe(5);
-    expect(analysis.counts).toEqual({ stuck: 1, needs_check: 2, not_yet_stuck: 1, closed: 1, duplicate: 0 });
+    expect(analysis.counts).toEqual({
+      stuck: 1,
+      needs_check: 2,
+      not_yet_stuck: 1,
+      closed: 1,
+      duplicate: 0,
+      superseded: 0,
+    });
     expect(rowNumbers(analysis.applications)).toEqual([2, 3, 4, 5, 6]);
     expect(analysis.asOf).toBe(AS_OF);
   });
@@ -845,7 +1421,14 @@ describe('warnings', () => {
     expect(analysis.applications).toEqual([]);
     expect(analysis.managerReports).toEqual([]);
     expect(analysis.needsCheck).toEqual([]);
-    expect(analysis.counts).toEqual({ stuck: 0, needs_check: 0, not_yet_stuck: 0, closed: 0, duplicate: 0 });
+    expect(analysis.counts).toEqual({
+      stuck: 0,
+      needs_check: 0,
+      not_yet_stuck: 0,
+      closed: 0,
+      duplicate: 0,
+      superseded: 0,
+    });
   });
 
   it('stale_export: the newest usable date is more than 7 days before the date counted to', () => {
@@ -921,6 +1504,37 @@ describe('warnings', () => {
     const analysis = analyse(makeTable([person({ extra: { Source: 'x' } })], headers), AS_OF);
     expect(warningCodes(analysis)).toEqual(['missing_columns', 'short_coverage', 'unrecognised_columns']);
     expect(analysis.columns.unrecognised).toEqual(['Source']);
+  });
+
+  it('repaired_rows: names every row the reader repaired', () => {
+    const table = makeTable(
+      Array.from({ length: 30 }, (_, i) =>
+        person({ status: 'Offer Sent', statusDate: daysBefore(AS_OF, i % 2 === 0 ? 3 : 20) }),
+      ),
+    );
+    const analysis = analyse({ ...table, repairedRows: [13, 27] }, AS_OF);
+    expect(warningCodes(analysis)).toEqual(['repaired_rows']);
+    const warning = analysis.warnings.find((w) => w.code === 'repaired_rows');
+    expect(warning?.message).toMatch(/\b13\b/);
+    expect(warning?.message).toMatch(/\b27\b/);
+    // The repair is reported, but the rows are judged as usual.
+    expect(analysis.totalRows).toBe(30);
+    expect(sumCounts(analysis)).toBe(30);
+  });
+
+  it('no repaired_rows warning when repairedRows is empty or absent', () => {
+    const rows = [
+      person({ status: 'Offer Sent', statusDate: daysBefore(AS_OF, 20) }),
+      person({ status: 'New candidate', statusDate: daysBefore(AS_OF, 1) }),
+    ];
+    expect(warningCodes(analyse({ ...makeTable(rows), repairedRows: [] }, AS_OF))).toEqual([]);
+    expect(warningCodes(analyse(makeTable(rows), AS_OF))).toEqual([]);
+  });
+
+  it('repaired_rows is given alongside other warnings', () => {
+    const table = makeTable([person({ extra: { Notes: 'x' } })], [...STANDARD_HEADERS, 'Notes']);
+    const analysis = analyse({ ...table, repairedRows: [2] }, AS_OF);
+    expect(warningCodes(analysis)).toEqual(['repaired_rows', 'short_coverage', 'unrecognised_columns']);
   });
 
   it('gives every warning a plain-English message', () => {

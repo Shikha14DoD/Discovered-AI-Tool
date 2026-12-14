@@ -72,6 +72,12 @@ export interface RawRow {
 export interface RawTable {
   headers: string[];
   rows: RawRow[];
+  /**
+   * Row numbers the reader had to repair, for example where a stray quote
+   * mark inside a CSV value would otherwise have swallowed the rows after
+   * it. Empty or absent when nothing was repaired.
+   */
+  repairedRows?: number[];
 }
 
 /** The result of reading one Status Date cell. */
@@ -80,8 +86,6 @@ export type DateParseResult =
   | { kind: 'valid'; date: string }
   /** The cell is empty or contains only spaces. */
   | { kind: 'blank' }
-  /** Valid only when read day first, for example "25/11/2026". Not accepted. */
-  | { kind: 'day_first'; text: string }
   /** Not a recognisable or real date, for example "TBD" or "02/30/2026". */
   | { kind: 'invalid'; text: string };
 
@@ -94,8 +98,10 @@ export type DateParseResult =
  * - not_yet_stuck: active, no data problems, not stuck yet.
  * - closed: Rejected, Hired or Withdrawn.
  * - duplicate: identical to an earlier row, so counted only once.
+ * - superseded: an older row for the same application (same email and job
+ *   title) replaced by a row with a later status date.
  */
-export type Outcome = 'stuck' | 'needs_check' | 'not_yet_stuck' | 'closed' | 'duplicate';
+export type Outcome = 'stuck' | 'needs_check' | 'not_yet_stuck' | 'closed' | 'duplicate' | 'superseded';
 
 /** A data problem that sends a row to the Please check list. */
 export type IssueCode =
@@ -107,7 +113,6 @@ export type IssueCode =
   | 'unknown_status'
   | 'missing_status_date'
   | 'invalid_status_date'
-  | 'day_first_status_date'
   | 'future_status_date'
   | 'missing_assessment_score'
   | 'conflicting_rows';
@@ -133,7 +138,7 @@ export interface Application {
   status: KnownStatus | null;
   /** The status date as written in the export. */
   statusDateText: string;
-  /** The status date as ISO text, or null when blank, invalid, day-first or in the future. */
+  /** The status date as ISO text, or null when blank, invalid or in the future. */
   statusDate: string | null;
   assessmentScore: string;
   /** Values of columns the tool does not use, keyed by header. Kept, never dropped. */
@@ -146,11 +151,16 @@ export interface Application {
   reason: string | null;
   /** Suggested next action. Set only when outcome is 'stuck'. */
   nextAction: string | null;
-  /** Data problems. Empty for closed and duplicate rows. */
+  /** Data problems. Empty for closed, duplicate and superseded rows. */
   issues: Issue[];
   /** For a duplicate row, the row number of the first identical row. */
   duplicateOfRow: number | null;
-  /** Row numbers with the same email and job title but different details. */
+  /** For a superseded row, the row number of the row that replaced it. */
+  supersededByRow: number | null;
+  /**
+   * Row numbers with the same email and job title but different details,
+   * when the tool cannot tell which row is current. Empty otherwise.
+   */
   conflictsWithRows: number[];
 }
 
@@ -177,7 +187,9 @@ export type WarningCode =
   /** The newest status date is more than 7 days before the as-of date. */
   | 'stale_export'
   /** No status date is more than 7 days old: the file may cover only last week. */
-  | 'short_coverage';
+  | 'short_coverage'
+  /** The reader repaired one or more malformed rows; the message names them. */
+  | 'repaired_rows';
 
 export interface Warning {
   code: WarningCode;
@@ -208,8 +220,8 @@ export interface Analysis {
    */
   managerReports: ManagerReport[];
   /**
-   * The office manager's Please check list: every row that is not closed
-   * or a duplicate and has at least one issue, by row number. This includes
+   * The office manager's Please check list: every row that is not closed,
+   * a duplicate or superseded, and has at least one issue, by row number. This includes
    * every row without a hiring manager.
    */
   needsCheck: Application[];

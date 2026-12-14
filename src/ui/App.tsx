@@ -26,6 +26,7 @@ const OUTCOME_ROWS: { outcome: Outcome; label: string; help: string }[] = [
   { outcome: 'not_yet_stuck', label: 'Not yet stuck', help: 'Active, with no problems, and not waiting long enough to be stuck.' },
   { outcome: 'closed', label: 'Closed', help: 'Rejected, Hired or Withdrawn. No action needed.' },
   { outcome: 'duplicate', label: 'Identical duplicate', help: 'Repeats an earlier row exactly, so it is counted once.' },
+  { outcome: 'superseded', label: 'Superseded by a later row', help: 'An older row for the same application; a later row replaced it.' },
 ];
 
 const MONTHS = [

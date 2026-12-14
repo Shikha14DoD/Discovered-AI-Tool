@@ -11,8 +11,10 @@
 //
 // messy-export.csv is a small hand-written export with shuffled and oddly
 // spelled headers, an extra column, quoted commas and line breaks, blank
-// lines, status spelling variants, mixed and broken dates, a duplicate and
-// conflicting rows. Its expected results are in tests/read.test.ts and
+// lines, status spelling variants and a misspelled status, mixed and broken
+// dates, a duplicate, an older row superseded by a later row for the same
+// application, a stray inch mark in an unquoted value and a quote that is
+// never closed. Its expected results are in tests/read.test.ts and
 // tests/robustness.test.ts.
 
 import * as fs from 'node:fs';
@@ -41,6 +43,10 @@ export function sampleAsCsv(): string {
 
 // Row numbers (as Excel shows them) are noted on the right. Row 3's Notes
 // cell contains a line break, row 4 is blank and row 14 contains only commas.
+// Row 17's Notes cell contains an inch mark (an ordinary character, because
+// it does not start the field). Row 18's Notes cell opens a quote that is
+// never closed, so it must be re-read as ordinary text and row 19 must stay
+// a row of its own.
 export const MESSY_CSV = [
   'Status,  email ,Notes,CANDIDATE NAME,Hiring  Manager,Status Date,Job Title,Assessment Score', // 1
   'Interview Scheduled,ana@example.com,"Called, no answer",Ana Ruiz,Dana Wu,11/20/2026,Plumber,80', // 2
@@ -58,6 +64,9 @@ export const MESSY_CSV = [
   ',,,,,,,', // 14
   'Hired,jo@example.com,,Jo Day,,2026-11-01,Plumber,', // 15
   ',kim@example.com,,Kim Ng,Dana Wu,2026-11-01,Plumber,', // 16
+  'Assessment Complete,lou@example.com,Knows 3/4" copper,Lou Fox,Mike Torres,11.02.2026,Plumber,75', // 17
+  'Offer Sent,max@example.com,"Prefers mornings,Max Roy,Zoe Park,11/02/26,Electrician,60', // 18
+  'Interview Requested,nel@example.com,,Nel Ash,Zoe Park,2026-11-27,Plumber,', // 19
 ].join('\n') + '\n';
 
 function main(): void {
