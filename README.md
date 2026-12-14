@@ -40,12 +40,12 @@ Every row in the file is counted exactly once, and the counts add up to the numb
 | Please check (not stuck) | The candidate is not stuck, but the record has a data problem. |
 | Not yet stuck | Active, with no data problems, and not waiting long enough to be stuck. |
 | Closed | Rejected, Hired or Withdrawn. No action is needed, so these rows are not checked. |
-| Identical duplicate | Repeats an earlier row exactly, so the candidate is counted once. |
+| Identical duplicate | Repeats an earlier row, so the candidate is counted once. Rows are compared by meaning: dates as dates (2026-11-12 and 11/12/2026 are the same), scores as numbers (85 and 85.0 are the same) and statuses as recognised statuses. |
 | Superseded by a later row | An older row for the same application; a later row replaced it. These rows are not listed for any hiring manager and are not checked. |
 
 #### Several rows for the same application
 
-Several rows with the same email address and job title are treated as the history of one application. The row with the latest status date is the application's current state and is assessed as normal; the older rows are counted as superseded. The office manager report lists each superseded row and the row that replaced it. If any of these rows has a status date that is missing, cannot be read or is after the as-of date, or if the latest date appears on more than one row, the tool cannot tell which row is current, so each row is assessed on its own and listed under Please check.
+Several rows with the same email address, job title and candidate name are treated as the history of one application. Different people who share an email address, such as a placeholder like noemail@company.com, are separate applications. The row with the latest status date is the application's current state and is assessed as normal; the older rows are counted as superseded. The office manager report lists each superseded row and the row that replaced it. If any of these rows has a status date that is missing, cannot be read or is after the as-of date, or if the latest date appears on more than one row, the tool cannot tell which row is current, so each row is assessed on its own and listed under Please check.
 
 ### When a candidate is stuck
 
@@ -66,9 +66,18 @@ A row is listed under Please check when any of the following applies. The row is
 - The status date cannot be read or is after the as-of date.
 - The status is not recognised.
 - The assessment score is missing at a stage where one is expected (Assessment Completed or later).
-- The same email and job title appear on another row with different details, and the tool cannot tell which row is current.
+- The same name, email and job title appear on another row with different details, and the tool cannot tell which row is current.
+- The row has more values than there are column headings, and the tool cannot tell which value belongs in which column (see below).
 
 Rows with no hiring manager appear only in your Please check list, so please follow them up or pass them on.
+
+#### Rows with more values than column headings
+
+A value that contains a comma but is not in quotation marks, such as the name `Lopez, Rosa`, splits into two values in a CSV file. The tool joins neighbouring values back together when exactly one way of doing so puts a valid email address, a recognised status and a readable status date in their columns. The row is then assessed as normal and named in the repaired-rows warning. If no single way works, the row is listed under Please check with all of its values. It is not assessed as stuck and is not listed for any hiring manager.
+
+#### Lines that are ignored
+
+Some lines are not candidate data and are ignored without notice: title or note lines above the column headings, a repeated line of column headings (for example where two exports were pasted together), and a title or totals line such as `Total: 47 candidates` (a line with no email, status or status date and at most one other value). These lines are not counted.
 
 Statuses are matched ignoring capitalisation, spacing and punctuation. A status that differs by no more than two characters from exactly one active status is read as that status; for example, "Assessment Complete" is read as Assessment Completed. The closed statuses (Rejected, Hired and Withdrawn) must match exactly, so that a typing error can never close an application; for example, "Fired" is not read as Hired. A status that is not recognised, such as "Interview Invited" or "Fired", is listed under Please check.
 
@@ -77,8 +86,8 @@ Statuses are matched ignoring capitalisation, spacing and punctuation. A status 
 1. The export contains every active application, not only last week's applicants.
 2. Status Date is the date the candidate entered their current status.
 3. Assessment Completed and Interview Requested are flagged at any age.
-4. A date that can be read two ways is read month first (US); for example, 11/12/2026 is 12 November 2026. A date that is valid only when read day first, such as 25/11/2026, is read day first (25 November 2026). A two-digit year is read as 20xx, so 11/02/26 is 2 November 2026. Each date is read on its own. Dates stored as Excel dates are never ambiguous.
-5. The email address identifies a candidate. The same email with a different job is a separate application. Several rows with the same email and job are the history of one application, and the row with the latest status date is its current state.
+4. A date that can be read two ways is read month first (US); for example, 11/12/2026 is 12 November 2026. A date that is valid only when read day first, such as 25/11/2026, is read day first (25 November 2026). A two-digit year is read as 20xx, so 11/02/26 is 2 November 2026. Each date is read on its own. Dates stored as Excel dates are never ambiguous. In an Excel file, a plain number in the Status Date column that is a plausible Excel date, such as 46336, is read as that date (10 November 2026).
+5. The email address and name together identify a candidate. The same email with a different job, or with a different name, is a separate application. Several rows with the same email, job and name are the history of one application, and the row with the latest status date is its current state.
 6. Rows without a hiring manager go to the office manager.
 7. The status describes the last step recorded, not necessarily what happened. The wording reports what the export shows.
 8. Only the Status column is essential. If another column is missing, its values are treated as blank, and the tool says so.
@@ -92,7 +101,7 @@ Statuses are matched ignoring capitalisation, spacing and punctuation. A status 
 | The file has columns the tool does not use. | No action is needed. They do not affect the results. |
 | The newest status date is more than 7 days old. | Check that the file is this week's export and that the as-of date is correct. |
 | No status date is more than 7 days old. | The export may contain only recent applicants. Candidates who have waited longer may be missing. |
-| Some rows contained a quote mark that did not follow the CSV format. | The tool read the quote marks as ordinary text, so that no rows were lost. The warning names the rows; please check their values in Discovered. |
+| Some rows contained a quote mark that did not follow the CSV format, or had more values than there are column headings. | The tool read the quote marks as ordinary text, or joined neighbouring values, so that no rows were lost. The warning names the rows; please check their values in Discovered. |
 
 If the file is empty, is not a CSV or Excel file, or has no Status column, the tool shows a message and produces no files.
 
