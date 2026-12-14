@@ -4,11 +4,13 @@ This tool reads the weekly applicant export from Discovered and lists, for each 
 
 The tool is a single web page. It runs in the web browser on your own computer. Nothing is installed, and the data never leaves the computer.
 
+Part 1 is for the office manager. Part 2 is for reviewers and developers.
+
 ## Part 1: For the office manager
 
 ### Opening the tool
 
-Save the file `index.html` that you received to a folder on your computer, for example your Documents folder. Double-click it. It opens in your web browser (Edge or Chrome). You do not need an internet connection.
+Save the file `weekly-hiring-pipeline-review.html` that you received to a folder on your computer, for example your Documents folder. Double-click it. It opens in your web browser (Edge or Chrome). You do not need an internet connection.
 
 ### Each Monday
 
@@ -112,20 +114,57 @@ Statuses are matched ignoring capitalisation, spacing and punctuation. A status 
 
 If the file is empty, is not a CSV or Excel file, or a required column is missing or cannot be told apart from another heading, the tool shows a message and produces no files.
 
-## Part 2: For developers and reviewers
+## Part 2: For reviewers and developers
 
-Requirements: Node.js 22 or later.
+### Trying the tool (no installation)
+
+1. Open `release/weekly-hiring-pipeline-review.html` in Edge or Chrome. This is the built tool, exactly as the office manager receives it. Download it from the repository, or clone the repository and double-click the file. Do not open the `index.html` at the top of the repository: it is the build's starting point and shows a blank page on its own.
+2. Select the sample export, `data/Forward Deployed AI Engineer - Practical Exercise Sample Export.xlsx`.
+3. Set the **As-of date** to **30 November 2026**. The date defaults to today, and the expected results below are calculated as of 30 November 2026. A later date gives more stuck candidates and a warning that the export is out of date.
+
+Expected results for the sample as of 30 November 2026 (the acceptance check in `docs/definition-of-done.md`):
+
+| Outcome | Rows |
+|---|---|
+| Stuck | 26 (Dana Wu 14, Mike Torres 6, no hiring manager 6) |
+| Please check (not stuck) | 6 |
+| Not yet stuck | 8 |
+| Closed | 4 |
+| Identical duplicate | 1 |
+| Superseded by a later row | 2 |
+| **Total** | **47** |
+
+The office manager report lists 17 rows under Please check. **Download all** saves a zip with five files: a report and an email draft for Dana Wu and for Mike Torres, and `Office manager.html`.
+
+For messy input, select `tests/fixtures/messy-export.csv` with the same as-of date. The tool reports an extra "Notes" column and the repaired rows 17 and 18, and accounts for all 16 rows.
+
+### Where to find each part of the work
+
+| Item | Where |
+|---|---|
+| Definition of done, assumptions and questions for the customer | `docs/definition-of-done.md`. The first version, written before any code, is commit `dd923c6`. Later decisions are marked in the text (for example, "Decided after the review"). |
+| The customer request, initial analysis and questions sent | `context/` |
+| The tool's source | `src/` (see the project layout below) |
+| Automated tests and test files | `tests/` and `tests/fixtures/` |
+| The built tool | `release/weekly-hiring-pipeline-review.html` |
+
+### How the work was split
+
+The business rules were agreed and written in `docs/definition-of-done.md` before any code, and the shared interface (`src/core/index.ts` and `src/core/types.ts`) was written next. A development agent then built the tool. In parallel, a test agent wrote the tests from the definition of done and the interface only, without reading the tool's source, so that the tests check the agreed rules rather than the code. An independent review agent and a robustness challenge with deliberately messy files followed. Every resulting decision was recorded in the definition of done before it was implemented, and each round was verified (types, tests, build and a browser check) before it was committed.
+
+### Building and testing
+
+Requirements: Node.js 22.12 or a later 22.x release, Node.js 24, or Node.js 26 or later. These are the versions the test runner (Vitest) supports; Node.js 22.0 to 22.11, 23 and 25 are not supported.
 
 ```
 npm install        # install dependencies
 npm test           # run the tests (Vitest)
 npm run typecheck  # check types
-npm run build      # build the tool
+npm run build      # build the tool into dist/index.html
+npm run release    # build, then copy the tool to release/weekly-hiring-pipeline-review.html
 ```
 
-The build produces one self-contained file, `dist/index.html`, with every script and style inlined. Copy that file to the office manager's computer; it works when opened from disk and makes no network requests.
-
-The agreed business rules are in `docs/definition-of-done.md`.
+The build produces one self-contained file, with every script and style inlined. It works when opened from disk and makes no network requests. After changing the source, run `npm run release` and commit the updated file in `release/`, so that the built tool matches the source.
 
 ### Project layout
 
@@ -144,3 +183,4 @@ The agreed business rules are in `docs/definition-of-done.md`.
 | `src/ui/App.tsx`, `src/ui/App.css` | The screen (React). |
 | `tests/` | Automated tests and fixtures. |
 | `data/` | The sample export supplied with the exercise. |
+| `release/` | The built tool, as sent to the office manager (`npm run release`). |
