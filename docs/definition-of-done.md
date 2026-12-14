@@ -36,7 +36,7 @@ No row may be lost:
 Robustness:
 - The tool must handle missing values, mixed date formats, duplicate rows, columns in a different order, extra columns, an empty file and a file of more than 10,000 rows.
 - It must not fail or silently drop data in any of these cases.
-- A malformed CSV, such as one with a stray quote mark inside a value, is repaired so that no rows are swallowed, and every repaired row is named in a warning.
+- A malformed CSV, such as one with a stray quote mark inside or at the start of a value, is repaired so that no rows are swallowed, and every repaired row is named in a warning.
 - It must work for any export with these columns, not only the sample file.
 
 ## What "stuck" means
@@ -51,7 +51,7 @@ Robustness:
 
 Days are counted from the Status Date to the date shown in the tool. That date defaults to today and can be changed.
 
-**Status spelling** (decided after the review): statuses are matched ignoring capitalisation, spacing and punctuation. A status within two characters of exactly one known status is read as that status, silently; for example "Assessment Complete" is read as Assessment Completed. A status not close to any known status, such as "Interview Invited", is not recognised and goes to Please check.
+**Status spelling** (decided after the review): statuses are matched ignoring capitalisation, spacing and punctuation. A status within two characters of exactly one **active** status is read as that status, silently; for example "Assessment Complete" is read as Assessment Completed. The closed statuses (Rejected, Hired, Withdrawn) must match exactly, apart from capitalisation, spacing and punctuation, so that a typo can never silently close an application: "Fired" is not read as Hired. A status not close to any active status, such as "Interview Invited", is not recognised and goes to Please check.
 
 ## Several rows for the same application
 
