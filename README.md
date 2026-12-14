@@ -26,7 +26,7 @@ Save the file `index.html` that you received to a folder on your computer, for e
 |---|---|
 | `<Hiring manager>.html` | The hiring manager's stuck candidates, with the reason, the number of days in the current status and a suggested next action, followed by any candidates whose records need checking. |
 | `<Hiring manager>.eml` | The same content as an unsent email. It opens in Outlook or Apple Mail. The To line is empty; please add the hiring manager's address. |
-| `Office manager.html` | Warnings about the file, the row count, and the Please check list. |
+| `Office manager.html` | Warnings about the file, the row count, the Please check list, and the lists of identical duplicate rows and superseded rows. |
 
 A hiring manager whose candidates need no action still receives a report and an email draft that say so, so that they know the check took place.
 
@@ -41,6 +41,11 @@ Every row in the file is counted exactly once, and the counts add up to the numb
 | Not yet stuck | Active, with no data problems, and not waiting long enough to be stuck. |
 | Closed | Rejected, Hired or Withdrawn. No action is needed, so these rows are not checked. |
 | Identical duplicate | Repeats an earlier row exactly, so the candidate is counted once. |
+| Superseded by a later row | An older row for the same application; a later row replaced it. These rows are not listed for any hiring manager and are not checked. |
+
+#### Several rows for the same application
+
+Several rows with the same email address and job title are treated as the history of one application. The row with the latest status date is the application's current state and is assessed as normal; the older rows are counted as superseded. The office manager report lists each superseded row and the row that replaced it. If any of these rows has a status date that is missing, cannot be read or is after the as-of date, or if the latest date appears on more than one row, the tool cannot tell which row is current, so each row is assessed on its own and listed under Please check.
 
 ### When a candidate is stuck
 
@@ -58,20 +63,22 @@ Days are counted from the Status Date to the **As-of date**.
 A row is listed under Please check when any of the following applies. The row is still assessed as normal, so a stuck candidate with a data problem stays on the hiring manager's list as well.
 
 - The name, email, job title, hiring manager or status date is missing.
-- The status date cannot be read, is after the as-of date, or is a real date only when read day first (for example 25/11/2026).
+- The status date cannot be read or is after the as-of date.
 - The status is not recognised.
 - The assessment score is missing at a stage where one is expected (Assessment Completed or later).
-- The same email and job title appear on another row with different details.
+- The same email and job title appear on another row with different details, and the tool cannot tell which row is current.
 
 Rows with no hiring manager appear only in your Please check list, so please follow them up or pass them on.
+
+Statuses are matched ignoring capitalisation, spacing and punctuation. A status that differs by no more than two characters from exactly one active status is read as that status; for example, "Assessment Complete" is read as Assessment Completed. The closed statuses (Rejected, Hired and Withdrawn) must match exactly, so that a typing error can never close an application; for example, "Fired" is not read as Hired. A status that is not recognised, such as "Interview Invited" or "Fired", is listed under Please check.
 
 ### Assumptions (to be reviewed with the customer)
 
 1. The export contains every active application, not only last week's applicants.
 2. Status Date is the date the candidate entered their current status.
 3. Assessment Completed and Interview Requested are flagged at any age.
-4. Dates with slashes are written month first (US), for example 11/12/2026 is 12 November 2026. Dates stored as Excel dates are never ambiguous.
-5. The email address identifies a candidate. The same email with a different job is a separate application.
+4. A date that can be read two ways is read month first (US); for example, 11/12/2026 is 12 November 2026. A date that is valid only when read day first, such as 25/11/2026, is read day first (25 November 2026). A two-digit year is read as 20xx, so 11/02/26 is 2 November 2026. Each date is read on its own. Dates stored as Excel dates are never ambiguous.
+5. The email address identifies a candidate. The same email with a different job is a separate application. Several rows with the same email and job are the history of one application, and the row with the latest status date is its current state.
 6. Rows without a hiring manager go to the office manager.
 7. The status describes the last step recorded, not necessarily what happened. The wording reports what the export shows.
 8. Only the Status column is essential. If another column is missing, its values are treated as blank, and the tool says so.
@@ -85,6 +92,7 @@ Rows with no hiring manager appear only in your Please check list, so please fol
 | The file has columns the tool does not use. | No action is needed. They do not affect the results. |
 | The newest status date is more than 7 days old. | Check that the file is this week's export and that the as-of date is correct. |
 | No status date is more than 7 days old. | The export may contain only recent applicants. Candidates who have waited longer may be missing. |
+| Some rows contained a quote mark that did not follow the CSV format. | The tool read the quote marks as ordinary text, so that no rows were lost. The warning names the rows; please check their values in Discovered. |
 
 If the file is empty, is not a CSV or Excel file, or has no Status column, the tool shows a message and produces no files.
 
@@ -110,9 +118,9 @@ The agreed business rules are in `docs/definition-of-done.md`.
 | `src/core/index.ts` | Public interface used by the screen and the tests. |
 | `src/core/types.ts` | Shared types and constants (statuses, columns, outcomes). |
 | `src/core/wording.ts` | Agreed reason and next-action wording. |
-| `src/core/read.ts` | Reading CSV (own RFC 4180 parser) and Excel (SheetJS) into a table of text. |
+| `src/core/read.ts` | Reading CSV (own RFC 4180 parser, which repairs stray quote marks) and Excel (SheetJS) into a table of text. |
 | `src/core/dates.ts` | Reading Status Date cells and counting calendar days in UTC. |
-| `src/core/rules.ts` | Column matching, duplicates, data problems, stuck rules, manager grouping and warnings. |
+| `src/core/rules.ts` | Column matching, status matching, duplicates, rows for the same application, data problems, stuck rules, manager grouping and warnings. |
 | `src/core/render.ts` | Manager report, office manager report, email text and `.eml` drafts. |
 | `src/core/download.ts` | Output file names and the zip archive (JSZip). |
 | `src/core/errors.ts`, `src/core/text.ts` | The `ExportError` class and small text helpers (including HTML escaping). |
