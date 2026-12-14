@@ -30,13 +30,22 @@ The tool is done when the office manager can do the following:
 
 No row may be lost:
 - Every row in the file must be accounted for as one of the following: stuck, Please check, not yet stuck, closed, duplicate, or superseded by a later row for the same application.
-- The counts must add up to the number of rows in the file.
+- The counts must add up to the number of candidate rows in the file. Lines that are not candidate data are ignored and not counted (see "Lines that are not candidate data").
 - A data problem must never remove a candidate from a manager's list. It also adds the row to the office manager's Please check list.
 
 Robustness:
 - The tool must handle missing values, mixed date formats, duplicate rows, columns in a different order, extra columns, an empty file and a file of more than 10,000 rows.
 - It must not fail or silently drop data in any of these cases.
 - A malformed CSV, such as one with a stray quote mark inside or at the start of a value, is repaired so that no rows are swallowed, and every repaired row is named in a warning.
+- A row with more values than there are column headers (for example a name with an unquoted comma, `Lopez, Rosa`) is repaired by merging neighbouring values when exactly one merge makes the email, status and status date line up; it is then named in the repaired-rows warning. Extra blank values at the end of a row are not a problem. If no single merge works, the row goes to Please check as having values in the wrong columns: it is not judged by the stuck rules and never creates a hiring manager.
+- In an Excel file, a plain number in the Status Date column that is a plausible Excel date (for example `46336`, which is 10 November 2026) is read as that date.
+
+## Lines that are not candidate data
+
+(Decided after the robustness challenge.) These lines are ignored without notice: they are not counted, not listed and not sent to Please check.
+- **Lines above the header.** The header is the first line that contains a "Status" column heading; any title or note lines above it are ignored.
+- **A repeated header** in the middle of the file, for example where two exports were pasted together: a line whose values are the column headings.
+- **A title, note or totals line**, for example `Total: 47 candidates`: a line with no email, no status and no status date, and at most one other value.
 - It must work for any export with these columns, not only the sample file.
 
 ## What "stuck" means
@@ -55,7 +64,7 @@ Days are counted from the Status Date to the date shown in the tool. That date d
 
 ## Several rows for the same application
 
-(Decided after the review.) Rows with the same email and job title, other than identical duplicates, describe the same application. Closed rows are included in this comparison.
+(Decided after the review; refined after the robustness challenge.) Rows with the same email, job title **and candidate name**, other than identical duplicates, describe the same application. Different people who share an email, such as a placeholder like `noemail@company.com`, are separate applications and are each judged on their own. Closed rows are included in this comparison.
 - **One row has the latest status date:** that row is the application's current state and is judged by the normal rules. If it is Rejected, Hired or Withdrawn, the application is closed. The older rows are counted as **superseded**: they are not listed for any manager and are not checked for data problems.
 - **The latest status date is missing, unreadable or shared by two rows:** the tool cannot tell which row is current. Each row is judged on its own, and the rows go to Please check as conflicting.
 
@@ -66,7 +75,10 @@ A row is evaluated as normal. It is **also** sent to the office manager's Please
 - The status date cannot be read or is in the future.
 - The status is not recognised.
 - The assessment score is missing at a stage where one is expected (Assessment Completed or later).
-- The same email and job appear on another row with different details, and the tool cannot tell which row is current (see above).
+- The same email, job and name appear on another row with different details, and the tool cannot tell which row is current (see above).
+- The row has values in the wrong columns and could not be repaired.
+
+**Identical duplicates** (refined after the robustness challenge): rows are compared by meaning, not by how they are written. Dates are compared as dates, scores as numbers and statuses as recognised statuses, so `2026-11-12` and `11/12/2026`, or `85` and `85.0`, make an identical duplicate. Other values are compared ignoring capitalisation and spacing.
 
 Closed and superseded rows are not checked for data problems, because no action is needed on them.
 
@@ -96,7 +108,7 @@ Closed and superseded rows are not checked for data problems, because no action 
 2. **Status Date is the date the candidate entered their current status.**
 3. **Assessment Completed and Interview Requested are flagged at any age.** This follows the customer's wording, which gives no waiting period.
 4. **A date that can be read two ways is month first (US).** A date valid only day first is read day first. Excel dates are read as stored values and are never ambiguous.
-5. **Email identifies a candidate.** The same email with a different job is a separate application. Several rows with the same email and job are the history of one application, and the row with the latest status date is its current state.
+5. **Email and name together identify a candidate.** The same email with a different job, or with a different name, is a separate application. Several rows with the same email, job and name are the history of one application, and the row with the latest status date is its current state.
 6. **Rows without a hiring manager go to the office manager.**
 7. **The status describes the last recorded step, not what actually happened.** The wording reports what the export shows: for example, "status not moved on" rather than "nobody called".
 8. **Only the Status column is essential.** If any other column is missing, its value is treated as blank on every row, and the tool says so.
