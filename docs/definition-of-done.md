@@ -29,13 +29,14 @@ The tool is done when the office manager can do the following:
 3. Within a few minutes, have an email draft and a manager report for each hiring manager, ready to send. Each lists every stuck candidate with the reason, the number of days in the current status and a suggested next action.
 
 No row may be lost:
-- Every row in the file must be accounted for as one of the following: stuck, Please check, not yet stuck, closed, or duplicate.
+- Every row in the file must be accounted for as one of the following: stuck, Please check, not yet stuck, closed, duplicate, or superseded by a later row for the same application.
 - The counts must add up to the number of rows in the file.
 - A data problem must never remove a candidate from a manager's list. It also adds the row to the office manager's Please check list.
 
 Robustness:
 - The tool must handle missing values, mixed date formats, duplicate rows, columns in a different order, extra columns, an empty file and a file of more than 10,000 rows.
 - It must not fail or silently drop data in any of these cases.
+- A malformed CSV, such as one with a stray quote mark inside a value, is repaired so that no rows are swallowed, and every repaired row is named in a warning.
 - It must work for any export with these columns, not only the sample file.
 
 ## What "stuck" means
@@ -50,18 +51,30 @@ Robustness:
 
 Days are counted from the Status Date to the date shown in the tool. That date defaults to today and can be changed.
 
+**Status spelling** (decided after the review): statuses are matched ignoring capitalisation, spacing and punctuation. A status within two characters of exactly one known status is read as that status, silently; for example "Assessment Complete" is read as Assessment Completed. A status not close to any known status, such as "Interview Invited", is not recognised and goes to Please check.
+
+## Several rows for the same application
+
+(Decided after the review.) Rows with the same email and job title, other than identical duplicates, describe the same application. Closed rows are included in this comparison.
+- **One row has the latest status date:** that row is the application's current state and is judged by the normal rules. If it is Rejected, Hired or Withdrawn, the application is closed. The older rows are counted as **superseded**: they are not listed for any manager and are not checked for data problems.
+- **The latest status date is missing, unreadable or shared by two rows:** the tool cannot tell which row is current. Each row is judged on its own, and the rows go to Please check as conflicting.
+
 ## Please check
 
 A row is evaluated as normal. It is **also** sent to the office manager's Please check list when any of the following applies:
 - The name, email, job title, hiring manager or status date is missing.
-- The status date cannot be read, is in the future, or is valid only in day/month order (for example 25/11/2026).
+- The status date cannot be read or is in the future.
 - The status is not recognised.
 - The assessment score is missing at a stage where one is expected (Assessment Completed or later).
-- The same email and job appear on another row with different details.
+- The same email and job appear on another row with different details, and the tool cannot tell which row is current (see above).
 
-Closed applications are not checked for data problems, because no action is needed on them.
+Closed and superseded rows are not checked for data problems, because no action is needed on them.
 
-**Accepted date formats** (decided after the first build, for robustness): any date that can be read only one way is accepted. This includes `2026-11-10`, `2026/11/10`, `12 Nov 2026`, `12th November 2026`, `Nov 12, 2026` and `11/12/2026` (read month first), with or without a time after it. Anything else is treated as unreadable and goes to Please check.
+**Accepted date formats** (revised after the review): the tool reads every common date form, for example `2026-11-10`, `2026/11/10`, `12 Nov 2026`, `12th November 2026`, `Nov 12, 2026`, `11/12/2026`, `11-12-2026`, `11.12.2026` and `11/02/26`, with or without a time after it.
+- A date that can be read two ways, such as `11/12/2026`, is read month first (12 November). Each date is read on its own.
+- A date that is valid only day first, such as `25/11/2026`, is read day first (25 November).
+- A two-digit year is read as 20xx (`26` is 2026).
+- Anything else is treated as unreadable and goes to Please check.
 
 ## Output
 
@@ -69,7 +82,7 @@ Closed applications are not checked for data problems, because no action is need
 - Every Please check row, including rows with no hiring manager.
 - Warnings about the file.
 - The row count.
-- The number of stuck candidates for each hiring manager, and the list of identical duplicate rows (added after the first build).
+- The number of stuck candidates for each hiring manager, the list of identical duplicate rows (added after the first build), and the list of superseded rows with the row that replaced each one (added after the review).
 
 **Hiring managers**
 - One manager report per hiring manager, listing their stuck candidates and their Please check candidates. The longest wait is listed first. The reason uses the agreed wording exactly; unknown days are shown as "days unknown" in the days column.
@@ -82,8 +95,8 @@ Closed applications are not checked for data problems, because no action is need
 1. **The export contains every active application**, not only last week's applicants. If it does not, the tool cannot see candidates who have dropped out of the file. The tool warns when no status date is more than 7 days old.
 2. **Status Date is the date the candidate entered their current status.**
 3. **Assessment Completed and Interview Requested are flagged at any age.** This follows the customer's wording, which gives no waiting period.
-4. **Slashed dates are written month first (US).** Excel dates are read as stored values and are never ambiguous.
-5. **Email identifies a candidate.** The same email with a different job is a separate application.
+4. **A date that can be read two ways is month first (US).** A date valid only day first is read day first. Excel dates are read as stored values and are never ambiguous.
+5. **Email identifies a candidate.** The same email with a different job is a separate application. Several rows with the same email and job are the history of one application, and the row with the latest status date is its current state.
 6. **Rows without a hiring manager go to the office manager.**
 7. **The status describes the last recorded step, not what actually happened.** The wording reports what the export shows: for example, "status not moved on" rather than "nobody called".
 8. **Only the Status column is essential.** If any other column is missing, its value is treated as blank on every row, and the tool says so.
@@ -103,12 +116,13 @@ Closed applications are not checked for data problems, because no action is need
 | Outcome | Rows |
 |---|---|
 | Stuck, on Dana Wu's list | 14 |
-| Stuck, on Mike Torres's list | 7 |
+| Stuck, on Mike Torres's list | 6 |
 | Stuck, no hiring manager (office manager report) | 6 |
-| Please check only, not stuck | 9 |
-| Not yet stuck | 6 |
+| Please check only, not stuck | 6 |
+| Not yet stuck | 8 |
 | Closed (Rejected) | 4 |
 | Identical duplicate | 1 |
+| Superseded by a later row (rows 6 and 25) | 2 |
 | **Total** | **47** |
 
-The office manager's Please check list contains 21 rows.
+The office manager's Please check list contains 17 rows. Rosa Lopez (Plumber, rows 6 and 48) and Tara Reyes (HVAC, rows 24 and 25) are resolved by their latest rows, which are both "New candidate" and not yet stuck.
