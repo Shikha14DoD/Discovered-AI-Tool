@@ -435,6 +435,12 @@ function CheckTable({ rows }: { rows: Application[] }) {
   );
 }
 
+/** The hiring manager, or why none is shown. A misaligned row's manager is not known. */
+function managerText(app: Application): string {
+  if (app.issues.some((i) => i.code === 'misaligned_row')) return '—';
+  return app.hiringManager.trim() === '' ? 'No hiring manager' : app.hiringManager;
+}
+
 function PleaseCheckTable({ rows }: { rows: Application[] }) {
   return (
     <div className="table-wrap">
@@ -458,7 +464,7 @@ function PleaseCheckTable({ rows }: { rows: Application[] }) {
               <td className="num">{a.rowNumber}</td>
               <td><Candidate app={a} /></td>
               <td>{show(a.jobTitle)}</td>
-              <td>{a.hiringManager.trim() === '' ? 'No hiring manager' : a.hiringManager}</td>
+              <td>{managerText(a)}</td>
               <td>{show(a.status ?? a.statusText)}</td>
               <td>{show(a.statusDateText)}</td>
               <td><Issues app={a} /></td>

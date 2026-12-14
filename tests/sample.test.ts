@@ -65,9 +65,10 @@ for (const [label, load] of sources) {
       expect(a.asOf).toBe(AS_OF);
     });
 
-    it('has no warnings and no missing or unrecognised columns', () => {
+    it('has no warnings, no ignored lines and no missing or unrecognised columns', () => {
       const a = load();
       expect(a.warnings).toEqual([]);
+      expect(a.ignoredRows).toEqual([]);
       expect(a.columns).toEqual({ missing: [], unrecognised: [] });
     });
 

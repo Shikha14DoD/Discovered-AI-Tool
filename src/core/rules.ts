@@ -96,6 +96,14 @@ function listRows(rows: number[]): string {
   return `rows ${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
+function capitalise(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
+
+function sortedUnique(rows: number[]): number[] {
+  return [...new Set(rows)].sort((a, b) => a - b);
+}
+
 function issue(code: IssueCode, message: string): Issue {
   return { code, message };
 }
@@ -139,6 +147,107 @@ function layoutColumns(table: RawTable): ColumnLayout {
 
   const missing = COLUMN_KEYS.filter((k) => index[k] === undefined);
   return { index, missing, extras };
+}
+
+// ---------------------------------------------------------------- lines and alignment
+
+/** The most extra values a row may have and still be lined up by merging neighbouring values. */
+const MAX_MERGED_EXTRA = 3;
+
+/** Columns whose values decide whether a merge lines a row up. */
+const ALIGNMENT_KEYS: ColumnKey[] = ['email', 'status', 'statusDate'];
+
+/** Position just after the last non-blank cell, or 0 for a blank row. */
+function valueEnd(cells: string[]): number {
+  let end = cells.length;
+  while (end > 0 && isBlank(cells[end - 1]!)) end--;
+  return end;
+}
+
+/** A repeated header line: at least two values, each equal to its own column's heading. */
+function isRepeatedHeader(cells: string[], headers: string[]): boolean {
+  let values = 0;
+  for (let i = 0; i < cells.length; i++) {
+    if (isBlank(cells[i]!)) continue;
+    if (comparisonKey(cells[i]!) !== comparisonKey(headers[i] ?? '')) return false;
+    values++;
+  }
+  return values >= 2;
+}
+
+/** A title, note or totals line: no email, status or status date, and at most one other value. */
+function isTitleLine(cells: string[], index: ColumnLayout['index']): boolean {
+  const keyPositions = new Set(ALIGNMENT_KEYS.map((k) => index[k]).filter((i): i is number => i !== undefined));
+  let others = 0;
+  for (let i = 0; i < cells.length; i++) {
+    if (isBlank(cells[i]!)) continue;
+    if (keyPositions.has(i)) return false;
+    others++;
+  }
+  return others <= 1;
+}
+
+/** True when the email, status and status date in these cells are plausible. */
+function linesUp(cells: string[], index: ColumnLayout['index']): boolean {
+  const value = (key: ColumnKey): string | undefined => {
+    const i = index[key];
+    return i === undefined ? undefined : (cells[i] ?? '').trim();
+  };
+  const email = value('email');
+  if (email !== undefined && (!email.includes('@') || /\s/.test(email))) return false;
+  const status = value('status');
+  if (status === undefined || normaliseStatus(status) === null) return false;
+  const date = value('statusDate');
+  if (date !== undefined && parseStatusDate(date).kind === 'invalid') return false;
+  return true;
+}
+
+type Alignment =
+  | { kind: 'aligned'; cells: string[]; merged: boolean }
+  | { kind: 'misaligned' };
+
+/**
+ * Lines up a row that has more values than there are headers, by merging
+ * neighbouring values into one, joined by ", ". The merge is used only when
+ * exactly one position gives a plausible email, status and status date.
+ */
+function alignRow(cells: string[], headerCount: number, index: ColumnLayout['index']): Alignment {
+  const end = valueEnd(cells);
+  const extra = end - headerCount;
+  if (extra <= 0) return { kind: 'aligned', cells, merged: false };
+  if (extra > MAX_MERGED_EXTRA) return { kind: 'misaligned' };
+
+  let found: string[] | null = null;
+  for (let p = 0; p + extra < end; p++) {
+    const merged = cells.slice(p, p + extra + 1).map((c) => c.trim()).join(', ');
+    const candidate = [...cells.slice(0, p), merged, ...cells.slice(p + extra + 1, end)];
+    if (!linesUp(candidate, index)) continue;
+    if (found !== null) return { kind: 'misaligned' };
+    found = candidate;
+  }
+  return found === null ? { kind: 'misaligned' } : { kind: 'aligned', cells: found, merged: true };
+}
+
+/**
+ * A row whose values cannot be matched to the columns. Its values are kept
+ * as they stand, column by column, but it is listed for checking only: it is
+ * not judged by the stuck rules and does not create a hiring manager.
+ */
+function misalignedRow(cells: string[], layout: ColumnLayout, rowNumber: number, asOf: string): Application {
+  const app = readRow(cells, layout, rowNumber, asOf);
+  const values = cells.slice(0, valueEnd(cells)).map((c) => collapseSpaces(c)).join(' | ');
+  app.outcome = 'needs_check';
+  app.issues = [
+    issue(
+      'misaligned_row',
+      `This row has more values than there are column headings, so its values cannot be matched to the right columns: ${values}`,
+    ),
+  ];
+  return app;
+}
+
+function isMisaligned(app: Application): boolean {
+  return app.issues.some((i) => i.code === 'misaligned_row');
 }
 
 // ---------------------------------------------------------------- rows
@@ -187,18 +296,26 @@ function readRow(cells: string[], layout: ColumnLayout, rowNumber: number, asOf:
   };
 }
 
+/** A score written as a plain number, such as "85" or "85.0". */
+const NUMERIC_SCORE = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+
+/**
+ * Key that is equal for rows with the same meaning: dates are compared as
+ * dates, scores as numbers and statuses as recognised statuses. Other values
+ * are compared ignoring capitalisation and spacing.
+ */
 function duplicateKey(app: Application): string {
+  const parsedDate = parseStatusDate(app.statusDateText);
+  const score = app.assessmentScore.trim();
   return [
-    app.candidateName,
-    app.email,
-    app.jobTitle,
-    app.hiringManager,
-    app.statusText,
-    app.statusDateText,
-    app.assessmentScore,
-  ]
-    .map(comparisonKey)
-    .join('\u0000');
+    comparisonKey(app.candidateName),
+    comparisonKey(app.email),
+    comparisonKey(app.jobTitle),
+    comparisonKey(app.hiringManager),
+    app.status ?? comparisonKey(app.statusText),
+    parsedDate.kind === 'valid' ? parsedDate.date : comparisonKey(app.statusDateText),
+    NUMERIC_SCORE.test(score) ? String(Number(score)) : comparisonKey(score),
+  ].join('\u0000');
 }
 
 /** Data problems of an active row, apart from conflicting rows. */
@@ -284,12 +401,12 @@ function conflictMessage(conflict: Conflict): string {
   const cause = conflict.sharedLatestDate
     ? 'the latest status date appears on more than one row'
     : 'not every one of these rows has a usable status date';
-  return `The same email address and job title appear on ${listRows(conflict.rows)} with different details. The tool cannot tell which row is current, because ${cause}. Please check which row is correct.`;
+  return `The same candidate name, email address and job title appear on ${listRows(conflict.rows)} with different details. The tool cannot tell which row is current, because ${cause}. Please check which row is correct.`;
 }
 
 /**
- * Groups rows with the same email and job title (rows with a blank email or
- * job title are left out). In each group of two or more, when every row has
+ * Groups rows with the same email, job title and candidate name (rows with
+ * a blank email, job title or name are left out). In each group of two or more, when every row has
  * a usable status date and one row has the latest date, the other rows are
  * marked superseded by it. Otherwise each active row in the group is
  * returned with the rows it conflicts with.
@@ -297,8 +414,8 @@ function conflictMessage(conflict: Conflict): string {
 function resolveSameApplicationRows(apps: Application[]): Map<Application, Conflict> {
   const groups = new Map<string, Application[]>();
   for (const app of apps) {
-    if (isBlank(app.email) || isBlank(app.jobTitle)) continue;
-    const key = `${comparisonKey(app.email)}\u0000${comparisonKey(app.jobTitle)}`;
+    if (isBlank(app.email) || isBlank(app.jobTitle) || isBlank(app.candidateName)) continue;
+    const key = [app.email, app.jobTitle, app.candidateName].map(comparisonKey).join('\u0000');
     const group = groups.get(key);
     if (group) group.push(app);
     else groups.set(key, [app]);
@@ -354,7 +471,8 @@ function byRowNumber(a: Application, b: Application): number {
 function buildManagerReports(applications: Application[]): ManagerReport[] {
   const reports = new Map<string, ManagerReport>();
   for (const app of applications) {
-    if (isBlank(app.hiringManager)) continue;
+    // A misaligned row's hiring manager is not known, so it creates no report.
+    if (isBlank(app.hiringManager) || isMisaligned(app)) continue;
     const key = comparisonKey(app.hiringManager);
     let report = reports.get(key);
     if (!report) {
@@ -384,7 +502,8 @@ function buildWarnings(
   layout: ColumnLayout,
   applications: Application[],
   asOf: string,
-  repairedRows: number[],
+  quoteRepairs: number[],
+  mergedRows: number[],
 ): Warning[] {
   const warnings: Warning[] = [];
   if (totalRows === 0) {
@@ -408,19 +527,28 @@ function buildWarnings(
     });
   }
 
-  if (repairedRows.length > 0) {
-    const one = repairedRows.length === 1;
-    const rows = listRows(repairedRows);
-    warnings.push({
-      code: 'repaired_rows',
-      message: `${rows.charAt(0).toUpperCase()}${rows.slice(1)} contained a quote mark that did not follow the CSV format. The tool read ${one ? 'it' : 'them'} as ordinary text; please check ${one ? "that row's" : "those rows'"} values.`,
-    });
+  if (quoteRepairs.length > 0 || mergedRows.length > 0) {
+    const sentences: string[] = [];
+    if (quoteRepairs.length > 0) {
+      const one = quoteRepairs.length === 1;
+      sentences.push(
+        `${capitalise(listRows(sortedUnique(quoteRepairs)))} contained a quote mark that did not follow the CSV format. The tool read ${one ? 'it' : 'them'} as ordinary text; please check ${one ? "that row's" : "those rows'"} values.`,
+      );
+    }
+    if (mergedRows.length > 0) {
+      const one = mergedRows.length === 1;
+      sentences.push(
+        `${capitalise(listRows(mergedRows))} had more values than there are column headings, probably because a value contains a comma. The tool joined neighbouring values so that the email, status and status date line up; please check ${one ? "that row's" : "those rows'"} values.`,
+      );
+    }
+    warnings.push({ code: 'repaired_rows', message: sentences.join(' ') });
   }
 
   let newest: number | null = null;
   let oldest: number | null = null;
   for (const app of applications) {
-    if (app.daysInStatus === null) continue;
+    // A misaligned row's status date is not known.
+    if (app.daysInStatus === null || isMisaligned(app)) continue;
     if (newest === null || app.daysInStatus < newest) newest = app.daysInStatus;
     if (oldest === null || app.daysInStatus > oldest) oldest = app.daysInStatus;
   }
@@ -447,24 +575,64 @@ function buildWarnings(
  * Columns are matched by header name, ignoring capitalisation, extra
  * spaces and column order. asOf is the as-of date, as ISO
  * text. Throws ExportError when there is no Status column.
+ *
+ * Lines that are not candidate data are ignored and listed in
+ * Analysis.ignoredRows, together with the reader's ignoredRows: a repeated
+ * header line (its values are the column headings), and a line with no
+ * email, no status and no status date and at most one other value (a title
+ * or totals line). A row with more values than headers is repaired by
+ * merging neighbouring values when exactly one merge makes the email, the
+ * status and the status date valid; it is then listed in the repaired_rows
+ * warning. Otherwise it gets the misaligned_row issue. Identical duplicates
+ * are compared by meaning: dates as dates, scores as numbers, statuses as
+ * recognised statuses. Rows describe the same application only when their
+ * email, job title and candidate name all match.
  */
 export function analyse(table: RawTable, asOf: string): Analysis {
   if (!isIsoDate(asOf)) {
     throw new Error(`The as-of date must be a real date written as YYYY-MM-DD, not "${asOf}".`);
   }
-  const layout = layoutColumns(table);
-  if (layout.index.status === undefined) {
+  const headerLayout = layoutColumns({ headers: table.headers, rows: [] });
+  if (headerLayout.index.status === undefined) {
     throw new ExportError(
       'The file has no "Status" column, so the tool cannot tell which candidates are stuck. Please check that you selected the applicant export from Discovered and that its first row contains the column names.',
     );
   }
 
-  const applications = table.rows.map((row) => readRow(row.cells, layout, row.rowNumber, asOf));
+  // Lines that are not candidate data are ignored. Rows with more values
+  // than headers are lined up by merging values, or set aside for checking.
+  const ignored = new Set<number>(table.ignoredRows ?? []);
+  const kept: { rowNumber: number; cells: string[] | null }[] = [];
+  const mergedRows: number[] = [];
+  for (const row of table.rows) {
+    if (isRepeatedHeader(row.cells, table.headers) || isTitleLine(row.cells, headerLayout.index)) {
+      ignored.add(row.rowNumber);
+      continue;
+    }
+    const alignment = alignRow(row.cells, table.headers.length, headerLayout.index);
+    if (alignment.kind === 'misaligned') {
+      kept.push({ rowNumber: row.rowNumber, cells: null });
+      continue;
+    }
+    if (alignment.merged) mergedRows.push(row.rowNumber);
+    kept.push({ rowNumber: row.rowNumber, cells: alignment.cells });
+  }
+
+  const aligned = kept.filter((r): r is { rowNumber: number; cells: string[] } => r.cells !== null);
+  const layout = layoutColumns({ headers: table.headers, rows: aligned });
+  const originalCells = new Map(table.rows.map((r) => [r.rowNumber, r.cells]));
+  const applications = kept.map((r) =>
+    r.cells === null
+      ? misalignedRow(originalCells.get(r.rowNumber) ?? [], layout, r.rowNumber, asOf)
+      : readRow(r.cells, layout, r.rowNumber, asOf),
+  );
+  const quoteRepairs = (table.repairedRows ?? []).filter((n) => !ignored.has(n));
 
   // Identical duplicates are set aside first.
   const firstByKey = new Map<string, number>();
   const unique: Application[] = [];
   for (const app of applications) {
+    if (isMisaligned(app)) continue;
     const key = duplicateKey(app);
     const first = firstByKey.get(key);
     if (first !== undefined) {
@@ -476,7 +644,7 @@ export function analyse(table: RawTable, asOf: string): Analysis {
     unique.push(app);
   }
 
-  // Several rows for the same application (same email and job title),
+  // Several rows for the same application (same email, job title and name),
   // including closed rows: the latest row replaces the older ones when it
   // can be told apart; otherwise every active row in the group is flagged.
   const conflicts = resolveSameApplicationRows(unique);
@@ -512,16 +680,19 @@ export function analyse(table: RawTable, asOf: string): Analysis {
   };
   for (const app of applications) counts[app.outcome satisfies Outcome]++;
 
-  const needsCheck = checked.filter((a) => a.issues.length > 0).sort(byRowNumber);
+  const needsCheck = [...checked, ...applications.filter(isMisaligned)]
+    .filter((a) => a.issues.length > 0)
+    .sort(byRowNumber);
 
   return {
     asOf,
     totalRows: applications.length,
     columns: { missing: layout.missing, unrecognised: layout.extras.map((e) => e.name) },
     applications,
+    ignoredRows: [...ignored].sort((a, b) => a - b),
     managerReports: buildManagerReports(applications),
     needsCheck,
     counts,
-    warnings: buildWarnings(applications.length, layout, applications, asOf, table.repairedRows ?? []),
+    warnings: buildWarnings(applications.length, layout, applications, asOf, quoteRepairs, mergedRows),
   };
 }

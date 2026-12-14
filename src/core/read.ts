@@ -3,7 +3,8 @@
 import * as XLSX from 'xlsx';
 import { excelSerialToIso } from './dates';
 import { ExportError } from './errors';
-import type { RawRow, RawTable } from './types';
+import { comparisonKey } from './text';
+import { COLUMNS, type RawRow, type RawTable } from './types';
 
 const EMPTY_FILE_MESSAGE =
   'The selected file is empty. Please export the applicants from Discovered again and select the new file.';
@@ -12,34 +13,64 @@ function isBlankCell(cell: string): boolean {
   return cell.trim() === '';
 }
 
+const STATUS_HEADER = comparisonKey(COLUMNS.status);
+
+/** True when the line has a "Status" column heading, ignoring capitalisation and spacing. */
+function hasStatusHeading(cells: string[]): boolean {
+  return cells.some((c) => comparisonKey(c) === STATUS_HEADER);
+}
+
 /**
- * Builds a table from rows of cells. The first row that is not blank is the
- * header; completely blank rows are left out. Row numbers are kept.
+ * Builds a table from rows of cells. The header is the first row with a
+ * "Status" column heading, or the first row that is not blank when no row
+ * has one. Rows above the header (titles or notes) are left out and listed
+ * in ignoredRows. Completely blank rows are left out. Row numbers are kept.
  */
 function toTable(records: { rowNumber: number; cells: string[] }[]): RawTable | null {
   const nonBlank = records.filter((r) => r.cells.some((c) => !isBlankCell(c)));
-  const header = nonBlank[0];
-  if (!header) return null;
-  const rows: RawRow[] = nonBlank.slice(1).map((r) => ({ rowNumber: r.rowNumber, cells: r.cells }));
-  return { headers: header.cells, rows };
+  if (nonBlank.length === 0) return null;
+  const found = nonBlank.findIndex((r) => hasStatusHeading(r.cells));
+  const headerIndex = found === -1 ? 0 : found;
+  const header = nonBlank[headerIndex]!;
+  const rows: RawRow[] = nonBlank.slice(headerIndex + 1).map((r) => ({ rowNumber: r.rowNumber, cells: r.cells }));
+  const table: RawTable = { headers: header.cells, rows };
+  if (headerIndex > 0) table.ignoredRows = nonBlank.slice(0, headerIndex).map((r) => r.rowNumber);
+  return table;
+}
+
+/** Leaves out repaired row numbers that belong to ignored lines, so that nothing about them is shown. */
+function withoutIgnored(rows: number[], table: RawTable): number[] {
+  const ignored = new Set(table.ignoredRows ?? []);
+  return rows.filter((n) => !ignored.has(n));
 }
 
 // ---------------------------------------------------------------- CSV
 
-/** Picks the separator from the first line: comma, unless the line clearly uses semicolons or tabs. */
+/** Lines searched for the header when choosing the separator. */
+const DELIMITER_LINES = 50;
+
+/**
+ * Picks the separator from the header line: comma, unless the line clearly
+ * uses semicolons or tabs. The header line is the first line that mentions
+ * "status" among the first few lines, otherwise the first non-blank line, so
+ * that a title line above the header does not decide the separator.
+ */
 function detectDelimiter(text: string): string {
-  let firstLine = '';
+  const lines: string[] = [];
+  let line = '';
   let inQuotes = false;
-  for (let i = 0; i < text.length; i++) {
+  for (let i = 0; i < text.length && lines.length < DELIMITER_LINES; i++) {
     const ch = text[i];
     if (ch === '"') inQuotes = !inQuotes;
     else if (!inQuotes && (ch === '\n' || ch === '\r')) {
-      if (firstLine.trim() !== '') break;
-      firstLine = '';
+      if (line.trim() !== '') lines.push(line);
+      line = '';
       continue;
     }
-    if (!inQuotes) firstLine += ch;
+    if (!inQuotes) line += ch;
   }
+  if (line.trim() !== '' && lines.length < DELIMITER_LINES) lines.push(line);
+  const firstLine = lines.find((l) => /status/i.test(l)) ?? lines[0] ?? '';
   const count = (sep: string) => firstLine.split(sep).length - 1;
   const commas = count(',');
   const semicolons = count(';');
@@ -189,6 +220,10 @@ function parseCsvRecords(text: string, delimiter: string): CsvRecords {
  *   re-read as ordinary text. Repaired rows are listed in repairedRows.
  * - Leaves out completely blank lines, while keeping the row numbers of
  *   the remaining rows as they appear in the file.
+ * - The header is the first line containing a "Status" column heading
+ *   (ignoring capitalisation and spacing). Lines above it are titles or
+ *   notes: they are left out and listed in ignoredRows. If no line has a
+ *   Status heading, the first non-blank line is the header.
  * - Throws ExportError when the text is empty or contains only blank lines.
  */
 export function readCsv(text: string): RawTable {
@@ -196,7 +231,8 @@ export function readCsv(text: string): RawTable {
   const { records, repaired } = parseCsvRecords(body, detectDelimiter(body));
   const table = toTable(records.map((cells, index) => ({ rowNumber: index + 1, cells })));
   if (!table) throw new ExportError(EMPTY_FILE_MESSAGE);
-  if (repaired.size > 0) table.repairedRows = [...repaired].map((index) => index + 1).sort((a, b) => a - b);
+  const repairedRows = withoutIgnored([...repaired].map((index) => index + 1), table).sort((a, b) => a - b);
+  if (repairedRows.length > 0) table.repairedRows = repairedRows;
   return table;
 }
 
@@ -267,13 +303,22 @@ function looksLikeWorkbook(bytes: Uint8Array): boolean {
   return bytes[i] === 0x3c; // "<": an XML or HTML spreadsheet
 }
 
+/** Plain numbers in the Status Date column within this range are read as Excel dates. */
+const PLAUSIBLE_DATE_SERIAL = { min: 20000, max: 80000 };
+
+const STATUS_DATE_HEADER = comparisonKey(COLUMNS.statusDate);
+
 /**
  * Reads the first sheet of an Excel workbook into a table.
  *
  * Date cells are converted to ISO text ("2026-11-10") from their stored
  * value, never from their displayed format, so time zones and display
  * formats cannot change them. Numbers are converted to plain text (85, not
- * 85.0). Throws ExportError when the workbook has no header row.
+ * 85.0). In the Status Date column, a number without a date format that
+ * is a plausible Excel date (20000 to 80000, any time of day ignored) is
+ * also converted to ISO text, so "46336" becomes "2026-11-10". The header
+ * row is found as for CSV, and lines above it are listed in ignoredRows.
+ * Throws ExportError when the workbook has no header row.
  */
 export function readWorkbook(data: ArrayBuffer | Uint8Array): RawTable {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
@@ -300,24 +345,45 @@ export function readWorkbook(data: ArrayBuffer | Uint8Array): RawTable {
   const date1904 = Boolean(workbook.Workbook?.WBProps?.date1904);
   const range = XLSX.utils.decode_range(sheet['!ref']);
   const records: { rowNumber: number; cells: string[] }[] = [];
+  // Plain numbers (no date format), keyed by row number and column index, in
+  // case they turn out to be in the Status Date column.
+  const plainNumbers = new Map<string, number>();
   for (let r = range.s.r; r <= range.e.r; r++) {
     const cells: string[] = [];
     for (let c = range.s.c; c <= range.e.c; c++) {
-      cells.push(cellToText(sheet[XLSX.utils.encode_cell({ r, c })] as XLSX.CellObject | undefined, date1904));
+      const cell = sheet[XLSX.utils.encode_cell({ r, c })] as XLSX.CellObject | undefined;
+      if (cell?.t === 'n' && !(typeof cell.z === 'string' && cell.z !== '' && XLSX.SSF.is_date(cell.z))) {
+        plainNumbers.set(`${r + 1}:${c - range.s.c}`, cell.v as number);
+      }
+      cells.push(cellToText(cell, date1904));
     }
     records.push({ rowNumber: r + 1, cells });
   }
 
   const table = toTable(records);
   if (!table) throw noHeader;
-  // Leave off empty columns at the right-hand edge that have no header.
-  let width = table.headers.length;
-  while (width > 0 && isBlankCell(table.headers[width - 1]!) && table.rows.every((row) => isBlankCell(row.cells[width - 1] ?? ''))) {
-    width--;
+
+  // A plain number in the Status Date column that is a plausible Excel date.
+  const dateColumn = table.headers.findIndex((h) => comparisonKey(h) === STATUS_DATE_HEADER);
+  if (dateColumn !== -1) {
+    for (const row of table.rows) {
+      const value = plainNumbers.get(`${row.rowNumber}:${dateColumn}`);
+      if (value === undefined || value < PLAUSIBLE_DATE_SERIAL.min || value > PLAUSIBLE_DATE_SERIAL.max) continue;
+      const iso = excelSerialToIso(value, date1904);
+      if (iso) row.cells[dateColumn] = iso;
+    }
   }
-  if (width < table.headers.length) {
-    table.headers = table.headers.slice(0, width);
-    for (const row of table.rows) row.cells = row.cells.slice(0, width);
+
+  // The headers end at the last column heading. Each row ends at its last
+  // value, or at the last heading if that is further right, so that a value
+  // to the right of the headings is kept and can be lined up by the rules.
+  let width = table.headers.length;
+  while (width > 0 && isBlankCell(table.headers[width - 1]!)) width--;
+  table.headers = table.headers.slice(0, width);
+  for (const row of table.rows) {
+    let end = row.cells.length;
+    while (end > width && isBlankCell(row.cells[end - 1]!)) end--;
+    row.cells = row.cells.slice(0, end);
   }
   return table;
 }

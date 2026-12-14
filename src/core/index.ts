@@ -38,6 +38,10 @@ export { ExportError } from './errors';
  *   the lines after it. Repaired rows are listed in repairedRows.
  * - Leaves out completely blank lines, while keeping the row numbers of
  *   the remaining rows as they appear in the file.
+ * - The header is the first line containing a "Status" column heading
+ *   (ignoring capitalisation and spacing). Lines above it are titles or
+ *   notes: they are left out and listed in ignoredRows. If no line has a
+ *   Status heading, the first non-blank line is the header.
  * - Throws ExportError when the text is empty or contains only blank lines.
  */
 export function readCsv(text: string): RawTable {
@@ -50,7 +54,11 @@ export function readCsv(text: string): RawTable {
  * Date cells are converted to ISO text ("2026-11-10") from their stored
  * value, never from their displayed format, so time zones and display
  * formats cannot change them. Numbers are converted to plain text (85, not
- * 85.0). Throws ExportError when the workbook has no header row.
+ * 85.0). In the Status Date column, a number without a date format that
+ * is a plausible Excel date (20000 to 80000, any time of day ignored) is
+ * also converted to ISO text, so "46336" becomes "2026-11-10". The header
+ * row is found as for CSV, and lines above it are listed in ignoredRows.
+ * Throws ExportError when the workbook has no header row.
  */
 export function readWorkbook(data: ArrayBuffer | Uint8Array): RawTable {
   return read.readWorkbook(data);
@@ -97,6 +105,18 @@ export function normaliseStatus(text: string): KnownStatus | null {
  * Columns are matched by header name, ignoring capitalisation, extra
  * spaces and column order. asOf is the as-of date, as ISO
  * text. Throws ExportError when there is no Status column.
+ *
+ * Lines that are not candidate data are ignored and listed in
+ * Analysis.ignoredRows, together with the reader's ignoredRows: a repeated
+ * header line (its values are the column headings), and a line with no
+ * email, no status and no status date and at most one other value (a title
+ * or totals line). A row with more values than headers is repaired by
+ * merging neighbouring values when exactly one merge makes the email, the
+ * status and the status date valid; it is then listed in the repaired_rows
+ * warning. Otherwise it gets the misaligned_row issue. Identical duplicates
+ * are compared by meaning: dates as dates, scores as numbers, statuses as
+ * recognised statuses. Rows describe the same application only when their
+ * email, job title and candidate name all match.
  */
 export function analyse(table: RawTable, asOf: string): Analysis {
   return rules.analyse(table, asOf);

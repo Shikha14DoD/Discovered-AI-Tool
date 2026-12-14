@@ -67,6 +67,12 @@ function statusHtml(app: Application): string {
   return cell(app.status ?? app.statusText);
 }
 
+/** The hiring manager, or why none is shown. A misaligned row's manager is not known. */
+function managerHtml(app: Application): string {
+  if (app.issues.some((i) => i.code === 'misaligned_row')) return '&mdash;';
+  return app.hiringManager.trim() === '' ? e(NO_HIRING_MANAGER) : e(app.hiringManager.trim());
+}
+
 function daysText(app: Application): string {
   return formatDays(app.daysInStatus);
 }
@@ -206,7 +212,7 @@ export function renderOfficeManagerReportHtml(analysis: Analysis): string {
           String(a.rowNumber),
           candidateHtml(a),
           cell(a.jobTitle),
-          a.hiringManager.trim() === '' ? e(NO_HIRING_MANAGER) : e(a.hiringManager.trim()),
+          managerHtml(a),
           statusHtml(a),
           cell(a.statusDateText),
           issuesHtml(a),

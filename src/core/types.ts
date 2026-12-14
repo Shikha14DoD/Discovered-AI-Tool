@@ -78,6 +78,12 @@ export interface RawTable {
    * it. Empty or absent when nothing was repaired.
    */
   repairedRows?: number[];
+  /**
+   * Line numbers above the header row (titles or notes) that the reader
+   * left out because they are not candidate data. Empty or absent when the
+   * header is the first non-blank line.
+   */
+  ignoredRows?: number[];
 }
 
 /** The result of reading one Status Date cell. */
@@ -115,7 +121,13 @@ export type IssueCode =
   | 'invalid_status_date'
   | 'future_status_date'
   | 'missing_assessment_score'
-  | 'conflicting_rows';
+  | 'conflicting_rows'
+  /**
+   * The row has more values than there are column headers and no single
+   * merge of neighbouring values lines it up. It is not judged by the stuck
+   * rules and does not create a hiring manager.
+   */
+  | 'misaligned_row';
 
 export interface Issue {
   code: IssueCode;
@@ -213,6 +225,12 @@ export interface Analysis {
   };
   /** Every data row, in file order, including closed and duplicate rows. */
   applications: Application[];
+  /**
+   * Line numbers that are not candidate data and were ignored: lines above
+   * the header, repeated header lines and title or totals lines. They are
+   * not counted in totalRows and are not shown to the office manager.
+   */
+  ignoredRows: number[];
   /**
    * One report per hiring manager named anywhere in the file, including
    * managers with nothing to report, sorted by name. Names that differ only

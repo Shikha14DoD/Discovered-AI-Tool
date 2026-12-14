@@ -8,7 +8,7 @@ import {
   STATUS_WORDING,
   analyse,
 } from '../src/core';
-import type { ActiveStatus, Analysis, Application } from '../src/core';
+import type { ActiveStatus, Analysis, Application, RawTable } from '../src/core';
 import {
   AS_OF,
   STANDARD_HEADERS,
@@ -667,8 +667,8 @@ describe('several rows for the same application: one row has the latest date', (
   it('Assessment Completed on 10 November then Rejected on 20 November: superseded and closed, nothing stuck', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'sam@example.com', jobTitle: 'Plumber', status: 'Assessment Completed', statusDate: '2026-11-10' }),
-        person({ email: 'sam@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-20' }),
+        person({ candidateName: 'Ann Same', email: 'sam@example.com', jobTitle: 'Plumber', status: 'Assessment Completed', statusDate: '2026-11-10' }),
+        person({ candidateName: 'Ann Same', email: 'sam@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-20' }),
       ]),
       AS_OF,
     );
@@ -695,8 +695,8 @@ describe('several rows for the same application: one row has the latest date', (
   it('Send Assessment on 5 November then Offer Sent on 28 November: the first is superseded, the second is judged', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'ola@example.com', jobTitle: 'Electrician', status: 'Send Assessment', statusDate: '2026-11-05' }),
-        person({ email: 'ola@example.com', jobTitle: 'Electrician', status: 'Offer Sent', statusDate: '2026-11-28' }),
+        person({ candidateName: 'Ann Same', email: 'ola@example.com', jobTitle: 'Electrician', status: 'Send Assessment', statusDate: '2026-11-05' }),
+        person({ candidateName: 'Ann Same', email: 'ola@example.com', jobTitle: 'Electrician', status: 'Offer Sent', statusDate: '2026-11-28' }),
       ]),
       AS_OF,
     );
@@ -713,8 +713,8 @@ describe('several rows for the same application: one row has the latest date', (
   it('the latest row is judged normally: stuck when old enough, and listed once', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'kit@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-01' }),
-        person({ email: 'kit@example.com', jobTitle: 'Plumber', status: 'Interview Scheduled', statusDate: '2026-11-12' }),
+        person({ candidateName: 'Ann Same', email: 'kit@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-01' }),
+        person({ candidateName: 'Ann Same', email: 'kit@example.com', jobTitle: 'Plumber', status: 'Interview Scheduled', statusDate: '2026-11-12' }),
       ]),
       AS_OF,
     );
@@ -730,8 +730,9 @@ describe('several rows for the same application: one row has the latest date', (
   it('the latest row keeps its own data problems, but gets no conflicting_rows issue', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'lu@example.com', jobTitle: 'Plumber', status: 'Send Assessment', statusDate: '2026-11-01' }),
+        person({ candidateName: 'Ann Same', email: 'lu@example.com', jobTitle: 'Plumber', status: 'Send Assessment', statusDate: '2026-11-01' }),
         person({
+          candidateName: 'Ann Same',
           email: 'lu@example.com',
           jobTitle: 'Plumber',
           status: 'Offer Sent',
@@ -751,8 +752,8 @@ describe('several rows for the same application: one row has the latest date', (
   it('the latest row can come before the older row in the file', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'mo@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-28' }),
-        person({ email: 'mo@example.com', jobTitle: 'Plumber', status: 'Assessment Completed', statusDate: '2026-11-03' }),
+        person({ candidateName: 'Ann Same', email: 'mo@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-28' }),
+        person({ candidateName: 'Ann Same', email: 'mo@example.com', jobTitle: 'Plumber', status: 'Assessment Completed', statusDate: '2026-11-03' }),
       ]),
       AS_OF,
     );
@@ -764,8 +765,8 @@ describe('several rows for the same application: one row has the latest date', (
   it('a closed row can be superseded by a later active row, which is then judged', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'ned@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-01' }),
-        person({ email: 'ned@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-20' }),
+        person({ candidateName: 'Ann Same', email: 'ned@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-01' }),
+        person({ candidateName: 'Ann Same', email: 'ned@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-20' }),
       ]),
       AS_OF,
     );
@@ -779,8 +780,8 @@ describe('several rows for the same application: one row has the latest date', (
   it('a group of only closed rows: the older is superseded and the latest is closed', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'oz@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-01' }),
-        person({ email: 'oz@example.com', jobTitle: 'Plumber', status: 'Hired', statusDate: '2026-11-20' }),
+        person({ candidateName: 'Ann Same', email: 'oz@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-01' }),
+        person({ candidateName: 'Ann Same', email: 'oz@example.com', jobTitle: 'Plumber', status: 'Hired', statusDate: '2026-11-20' }),
       ]),
       AS_OF,
     );
@@ -790,7 +791,7 @@ describe('several rows for the same application: one row has the latest date', (
   });
 
   it('a group of three rows: both older rows point to the latest, wherever it is in the file', () => {
-    const base = { email: 'pat@example.com', jobTitle: 'HVAC Technician' };
+    const base = { candidateName: 'Ann Same', email: 'pat@example.com', jobTitle: 'HVAC Technician' };
     const analysis = analyse(
       makeTable([
         person({ ...base, status: 'New candidate', statusDate: '2026-11-02' }), // 2
@@ -810,7 +811,7 @@ describe('several rows for the same application: one row has the latest date', (
   });
 
   it('a group of three rows where the latest is closed: nothing is stuck or checked', () => {
-    const base = { email: 'quin@example.com', jobTitle: 'Plumber' };
+    const base = { candidateName: 'Ann Same', email: 'quin@example.com', jobTitle: 'Plumber' };
     const analysis = analyse(
       makeTable([
         person({ ...base, status: 'Send Assessment', statusDate: '2026-10-01' }),
@@ -838,15 +839,15 @@ describe('several rows for the same application: one row has the latest date', (
     const analysis = analyse(
       makeTable([
         person({
+          candidateName: 'Rae Moss',
           email: 'rae@example.com',
           jobTitle: 'Plumber',
-          candidateName: '',
           hiringManager: 'Mike Torres',
           status: 'Assessment Completed',
           statusDate: '2026-11-01',
           assessmentScore: '',
         }),
-        person({ email: 'rae@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-29' }),
+        person({ candidateName: 'Rae Moss', email: 'rae@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-29' }),
       ]),
       AS_OF,
     );
@@ -858,8 +859,8 @@ describe('several rows for the same application: one row has the latest date', (
   it('groups by email and job title ignoring capitalisation and extra spaces', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'Rosa@Example.com', jobTitle: 'Office Assistant', status: 'Interview Scheduled', statusDate: '2026-11-10' }),
-        person({ email: ' rosa@example.COM ', jobTitle: ' office   assistant ', status: 'New candidate', statusDate: '2026-11-28' }),
+        person({ candidateName: 'Ann Same', email: 'Rosa@Example.com', jobTitle: 'Office Assistant', status: 'Interview Scheduled', statusDate: '2026-11-10' }),
+        person({ candidateName: 'Ann Same', email: ' rosa@example.COM ', jobTitle: ' office   assistant ', status: 'New candidate', statusDate: '2026-11-28' }),
       ]),
       AS_OF,
     );
@@ -870,11 +871,11 @@ describe('several rows for the same application: one row has the latest date', (
   it('separate applications in one file are resolved separately', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'a@example.com', jobTitle: 'Plumber', status: 'Send Assessment', statusDate: '2026-11-01' }), // 2
-        person({ email: 'b@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-11-25' }), // 3: latest for b
-        person({ email: 'a@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-11-15' }), // 4: latest for a
-        person({ email: 'b@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-03' }), // 5
-        person({ email: 'a@example.com', jobTitle: 'Electrician', status: 'New candidate', statusDate: '2026-11-29' }), // 6: other job
+        person({ candidateName: 'Ann Same', email: 'a@example.com', jobTitle: 'Plumber', status: 'Send Assessment', statusDate: '2026-11-01' }), // 2
+        person({ candidateName: 'Ann Same', email: 'b@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-11-25' }), // 3: latest for b
+        person({ candidateName: 'Ann Same', email: 'a@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-11-15' }), // 4: latest for a
+        person({ candidateName: 'Ann Same', email: 'b@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-03' }), // 5
+        person({ candidateName: 'Ann Same', email: 'a@example.com', jobTitle: 'Electrician', status: 'New candidate', statusDate: '2026-11-29' }), // 6: other job
       ]),
       AS_OF,
     );
@@ -903,7 +904,7 @@ describe('several rows for the same application: one row has the latest date', (
 
 describe('several rows for the same application: the current row cannot be told', () => {
   it('a tie on the latest date: each active row is judged on its own and conflicts with every other row', () => {
-    const base = { email: 'tie@example.com', jobTitle: 'Plumber' };
+    const base = { candidateName: 'Ann Same', email: 'tie@example.com', jobTitle: 'Plumber' };
     const analysis = analyse(
       makeTable([
         person({ ...base, status: 'Interview Scheduled', statusDate: '2026-11-10' }), // 2: older, but not superseded
@@ -932,8 +933,8 @@ describe('several rows for the same application: the current row cannot be told'
   it('a closed row sharing the latest date: the active row conflicts with it; the closed row stays closed with no issues', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'z@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-20' }),
-        person({ email: 'z@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-20' }),
+        person({ candidateName: 'Ann Same', email: 'z@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-20' }),
+        person({ candidateName: 'Ann Same', email: 'z@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-20' }),
       ]),
       AS_OF,
     );
@@ -949,8 +950,8 @@ describe('several rows for the same application: the current row cannot be told'
   it('closed rows sharing the latest date only: both stay closed with no issues', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'cc@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-20' }),
-        person({ email: 'cc@example.com', jobTitle: 'Plumber', status: 'Withdrawn', statusDate: '2026-11-20' }),
+        person({ candidateName: 'Ann Same', email: 'cc@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-20' }),
+        person({ candidateName: 'Ann Same', email: 'cc@example.com', jobTitle: 'Plumber', status: 'Withdrawn', statusDate: '2026-11-20' }),
       ]),
       AS_OF,
     );
@@ -965,8 +966,8 @@ describe('several rows for the same application: the current row cannot be told'
   it('a blank date in the group: no row is superseded, and every active row conflicts', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'bd@example.com', jobTitle: 'Plumber', status: 'Interview Requested', statusDate: '' }),
-        person({ email: 'bd@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-28' }),
+        person({ candidateName: 'Ann Same', email: 'bd@example.com', jobTitle: 'Plumber', status: 'Interview Requested', statusDate: '' }),
+        person({ candidateName: 'Ann Same', email: 'bd@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-28' }),
       ]),
       AS_OF,
     );
@@ -986,8 +987,8 @@ describe('several rows for the same application: the current row cannot be told'
   it('an unreadable date on an older row also prevents superseding', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'ud@example.com', jobTitle: 'Plumber', status: 'Send Assessment', statusDate: 'TBD' }),
-        person({ email: 'ud@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-11-10' }),
+        person({ candidateName: 'Ann Same', email: 'ud@example.com', jobTitle: 'Plumber', status: 'Send Assessment', statusDate: 'TBD' }),
+        person({ candidateName: 'Ann Same', email: 'ud@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-11-10' }),
       ]),
       AS_OF,
     );
@@ -1001,8 +1002,8 @@ describe('several rows for the same application: the current row cannot be told'
   it('a future date in the group is not usable, so it is not taken as the latest', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'fd@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-20' }),
-        person({ email: 'fd@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-12-05' }),
+        person({ candidateName: 'Ann Same', email: 'fd@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-20' }),
+        person({ candidateName: 'Ann Same', email: 'fd@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-12-05' }),
       ]),
       AS_OF,
     );
@@ -1022,8 +1023,8 @@ describe('several rows for the same application: the current row cannot be told'
   it('a closed row without a usable date also prevents superseding; it stays closed with no issues', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'cd@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '' }),
-        person({ email: 'cd@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-28' }),
+        person({ candidateName: 'Ann Same', email: 'cd@example.com', jobTitle: 'Plumber', status: 'Rejected', statusDate: '' }),
+        person({ candidateName: 'Ann Same', email: 'cd@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-28' }),
       ]),
       AS_OF,
     );
@@ -1036,7 +1037,7 @@ describe('several rows for the same application: the current row cannot be told'
   });
 
   it('conflictsWithRows of an active row includes closed rows of the group', () => {
-    const base = { email: 'mix@example.com', jobTitle: 'Plumber' };
+    const base = { candidateName: 'Ann Same', email: 'mix@example.com', jobTitle: 'Plumber' };
     const analysis = analyse(
       makeTable([
         person({ ...base, status: 'Hired', statusDate: '2026-11-01' }), // 2
@@ -1054,7 +1055,7 @@ describe('several rows for the same application: the current row cannot be told'
   });
 
   it('three rows on the same day: each conflicts with the other two', () => {
-    const base = { email: 'x@example.com', jobTitle: 'Plumber' };
+    const base = { candidateName: 'Ann Same', email: 'x@example.com', jobTitle: 'Plumber' };
     const analysis = analyse(
       makeTable([
         person({ ...base, status: 'New candidate' }),
@@ -1073,8 +1074,8 @@ describe('several rows for the same application: what is not grouped', () => {
   it('the same person applying for different jobs is neither superseded nor in conflict', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: 'lena@example.com', jobTitle: 'Plumber', candidateName: 'Lena Lee', statusDate: '2026-11-25' }),
-        person({ email: 'lena@example.com', jobTitle: 'Electrician', candidateName: 'Lena Lee', statusDate: '2026-11-28' }),
+        person({ candidateName: 'Lena Lee', email: 'lena@example.com', jobTitle: 'Plumber', statusDate: '2026-11-25' }),
+        person({ candidateName: 'Lena Lee', email: 'lena@example.com', jobTitle: 'Electrician', statusDate: '2026-11-28' }),
       ]),
       AS_OF,
     );
@@ -1086,14 +1087,16 @@ describe('several rows for the same application: what is not grouped', () => {
     }
   });
 
-  it('rows with a blank email or blank job title are never grouped', () => {
+  it('rows with a blank email, job title or candidate name are never grouped', () => {
     const analysis = analyse(
       makeTable([
-        person({ email: '', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-25' }),
-        person({ email: '', jobTitle: 'Plumber', status: 'Send Assessment', statusDate: '2026-11-28' }),
-        person({ email: 'y@example.com', jobTitle: '', status: 'New candidate', statusDate: '2026-11-25' }),
-        person({ email: 'y@example.com', jobTitle: '', status: 'Send Assessment', statusDate: '2026-11-28' }),
-        person({ email: '  ', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-29' }),
+        person({ candidateName: 'Ann Same', email: '', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-25' }),
+        person({ candidateName: 'Ann Same', email: '', jobTitle: 'Plumber', status: 'Send Assessment', statusDate: '2026-11-28' }),
+        person({ candidateName: 'Ann Same', email: 'y@example.com', jobTitle: '', status: 'New candidate', statusDate: '2026-11-25' }),
+        person({ candidateName: 'Ann Same', email: 'y@example.com', jobTitle: '', status: 'Send Assessment', statusDate: '2026-11-28' }),
+        person({ candidateName: 'Ann Same', email: '  ', jobTitle: 'Plumber', status: 'Rejected', statusDate: '2026-11-29' }),
+        person({ candidateName: '', email: 'n@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-25' }),
+        person({ candidateName: ' ', email: 'n@example.com', jobTitle: 'Plumber', status: 'Send Assessment', statusDate: '2026-11-28' }),
       ]),
       AS_OF,
     );
@@ -1107,12 +1110,12 @@ describe('several rows for the same application: what is not grouped', () => {
   });
 
   it('identical duplicates are found first and left out of the group', () => {
-    const older = person({ email: 'w@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-10' });
+    const older = person({ candidateName: 'Ann Same', email: 'w@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-10' });
     const analysis = analyse(
       makeTable([
         older, // 2
         { ...older }, // 3: duplicate of 2
-        person({ email: 'w@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-11-20' }), // 4
+        person({ candidateName: 'Ann Same', email: 'w@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-11-20' }), // 4
       ]),
       AS_OF,
     );
@@ -1129,10 +1132,10 @@ describe('several rows for the same application: what is not grouped', () => {
   });
 
   it('a duplicate of the latest row does not create a tie', () => {
-    const latest = person({ email: 'v@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-11-20' });
+    const latest = person({ candidateName: 'Ann Same', email: 'v@example.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-11-20' });
     const analysis = analyse(
       makeTable([
-        person({ email: 'v@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-02' }), // 2
+        person({ candidateName: 'Ann Same', email: 'v@example.com', jobTitle: 'Plumber', status: 'New candidate', statusDate: '2026-11-02' }), // 2
         latest, // 3
         { ...latest }, // 4: duplicate of 3
       ]),
@@ -1146,12 +1149,12 @@ describe('several rows for the same application: what is not grouped', () => {
   });
 
   it('a duplicate pair on the same day as another row still conflicts only with that row', () => {
-    const original = person({ email: 'u@example.com', jobTitle: 'Plumber', status: 'New candidate' });
+    const original = person({ candidateName: 'Ann Same', email: 'u@example.com', jobTitle: 'Plumber', status: 'New candidate' });
     const analysis = analyse(
       makeTable([
         original,
         { ...original },
-        person({ email: 'u@example.com', jobTitle: 'Plumber', status: 'Offer Sent' }),
+        person({ candidateName: 'Ann Same', email: 'u@example.com', jobTitle: 'Plumber', status: 'Offer Sent' }),
       ]),
       AS_OF,
     );
@@ -1161,6 +1164,419 @@ describe('several rows for the same application: what is not grouped', () => {
     expect(row(analysis, 4).conflictsWithRows).toEqual([2]);
   });
 });
+
+/** A table of raw cells under the seven standard headers, rows numbered from 2. */
+function rawTable(rows: string[][], headers: string[] = STANDARD_HEADERS): RawTable {
+  return { headers: [...headers], rows: rows.map((cells, i) => ({ rowNumber: i + 2, cells })) };
+}
+
+/** A well-formed row under the standard headers. */
+const goodRow = (name: string, email: string, manager = 'Mike Torres', status = 'New candidate', date = '2026-11-29'): string[] => [
+  name,
+  email,
+  'Plumber',
+  manager,
+  status,
+  date,
+  '70',
+];
+
+describe('same application only when email, job title and candidate name all match', () => {
+  it('different people sharing a placeholder email are separate applications, each judged', () => {
+    const shared = { email: 'noemail@company.com', jobTitle: 'Plumber', hiringManager: 'Dana Wu' };
+    const analysis = analyse(
+      makeTable([
+        person({ ...shared, candidateName: 'Ana Kim', status: 'Offer Sent', statusDate: '2026-11-01' }), // 2: 29 days
+        person({ ...shared, candidateName: 'Ben Ode', status: 'Interview Requested', statusDate: '2026-11-20' }), // 3
+        person({ ...shared, candidateName: 'Cy Diaz', status: 'New candidate', statusDate: '2026-11-28' }), // 4
+      ]),
+      AS_OF,
+    );
+    for (const app of analysis.applications) {
+      expect(app.outcome, `row ${app.rowNumber}`).not.toBe('superseded');
+      expect(app.supersededByRow, `row ${app.rowNumber}`).toBeNull();
+      expect(app.conflictsWithRows, `row ${app.rowNumber}`).toEqual([]);
+      expect(app.issues, `row ${app.rowNumber}`).toEqual([]);
+    }
+    expect(row(analysis, 2).outcome).toBe('stuck');
+    expect(row(analysis, 3).outcome).toBe('stuck');
+    expect(row(analysis, 4).outcome).toBe('not_yet_stuck');
+    expect(analysis.counts.superseded).toBe(0);
+    expect(rowNumbers(reportFor(analysis, 'Dana Wu').stuck)).toEqual([2, 3]);
+    expect(analysis.needsCheck).toEqual([]);
+  });
+
+  it('different people sharing an email on the same day are not in conflict', () => {
+    const shared = { email: 'noemail@company.com', jobTitle: 'Plumber', statusDate: '2026-11-20' };
+    const analysis = analyse(
+      makeTable([
+        person({ ...shared, candidateName: 'Ana Kim', status: 'Offer Sent' }),
+        person({ ...shared, candidateName: 'Ben Ode', status: 'Send Assessment' }),
+      ]),
+      AS_OF,
+    );
+    for (const app of analysis.applications) {
+      expect(app.conflictsWithRows).toEqual([]);
+      expect(app.issues).toEqual([]);
+      expect(app.outcome).toBe('stuck');
+    }
+  });
+
+  it('the same email, job title and name with different dates is still superseded', () => {
+    const same = { candidateName: 'Ana Kim', email: 'noemail@company.com', jobTitle: 'Plumber' };
+    const analysis = analyse(
+      makeTable([
+        person({ ...same, status: 'Offer Sent', statusDate: '2026-11-01' }),
+        person({ ...same, status: 'Rejected', statusDate: '2026-11-20' }),
+        person({ candidateName: 'Ben Ode', email: 'noemail@company.com', jobTitle: 'Plumber', status: 'Offer Sent', statusDate: '2026-11-05' }),
+      ]),
+      AS_OF,
+    );
+    expectSuperseded(row(analysis, 2), 3);
+    expect(row(analysis, 3).outcome).toBe('closed');
+    expect(row(analysis, 4).outcome).toBe('stuck');
+    expect(row(analysis, 4).supersededByRow).toBeNull();
+  });
+
+  it('names are matched ignoring capitalisation and extra spaces', () => {
+    const analysis = analyse(
+      makeTable([
+        person({ candidateName: 'Ana Kim', email: 'ana@example.com', status: 'Offer Sent', statusDate: '2026-11-01' }),
+        person({ candidateName: ' ana   KIM ', email: 'ana@example.com', status: 'New candidate', statusDate: '2026-11-28' }),
+      ]),
+      AS_OF,
+    );
+    expectSuperseded(row(analysis, 2), 3);
+  });
+});
+
+describe('identical duplicates are compared by meaning', () => {
+  const base = (): RowSpec =>
+    person({
+      candidateName: 'Dee Dup',
+      email: 'dee@example.com',
+      status: 'Offer Sent',
+      statusDate: '2026-11-12',
+      assessmentScore: '85',
+    });
+
+  const pair = (change: RowSpec) => {
+    const original = base();
+    return analyse(makeTable([original, { ...original, ...change }]), AS_OF);
+  };
+
+  it('"2026-11-12" and "11/12/2026" are the same date: duplicate', () => {
+    const analysis = pair({ statusDate: '11/12/2026' });
+    expect(row(analysis, 3).outcome).toBe('duplicate');
+    expect(row(analysis, 3).duplicateOfRow).toBe(2);
+    expect(row(analysis, 2).conflictsWithRows).toEqual([]);
+    expect(row(analysis, 2).issues).toEqual([]);
+  });
+
+  it('"2026-11-12" and "12 Nov 2026" are the same date: duplicate', () => {
+    expect(row(pair({ statusDate: '12 Nov 2026' }), 3).outcome).toBe('duplicate');
+  });
+
+  it('scores "85" and "85.0" are the same number: duplicate', () => {
+    const analysis = pair({ assessmentScore: '85.0' });
+    expect(row(analysis, 3).outcome).toBe('duplicate');
+    expect(row(analysis, 3).duplicateOfRow).toBe(2);
+  });
+
+  it('scores "85" and "85.00" are the same number: duplicate', () => {
+    expect(row(pair({ assessmentScore: '85.00' }), 3).outcome).toBe('duplicate');
+  });
+
+  it('"Offer Sent" and "offer  sent" are the same status: duplicate', () => {
+    expect(row(pair({ status: 'offer  sent' }), 3).outcome).toBe('duplicate');
+  });
+
+  it('"Offer Sent" and "Offer sent." are the same recognised status: duplicate', () => {
+    expect(row(pair({ status: 'Offer sent.' }), 3).outcome).toBe('duplicate');
+  });
+
+  it('unreadable dates "TBD" and "tbd" are compared ignoring capitalisation: duplicate', () => {
+    const original = { ...base(), statusDate: 'TBD' };
+    const analysis = analyse(makeTable([original, { ...original, statusDate: 'tbd' }]), AS_OF);
+    expect(row(analysis, 3).outcome).toBe('duplicate');
+    expect(row(analysis, 3).duplicateOfRow).toBe(2);
+    expect(issueCodes(row(analysis, 2))).toEqual(['invalid_status_date']);
+    expect(row(analysis, 3).issues).toEqual([]);
+    expect(rowNumbers(analysis.needsCheck)).toEqual([2]);
+  });
+
+  it('different real dates are not a duplicate (the older row is superseded instead)', () => {
+    const analysis = pair({ statusDate: '2026-11-13' });
+    expect(analysis.counts.duplicate).toBe(0);
+    expect(row(analysis, 3).outcome).not.toBe('duplicate');
+    expectSuperseded(row(analysis, 2), 3);
+  });
+
+  it('different scores are not a duplicate', () => {
+    const analysis = pair({ assessmentScore: '85.5' });
+    expect(analysis.counts.duplicate).toBe(0);
+  });
+
+  it('different statuses are not a duplicate', () => {
+    const analysis = pair({ status: 'Send Assessment' });
+    expect(analysis.counts.duplicate).toBe(0);
+  });
+});
+
+describe('rows with more values than headers', () => {
+  it('the key example: "Lopez, Rosa" is merged back into one name, judged, and named in the repaired_rows warning', () => {
+    const analysis = analyse(
+      rawTable([
+        ['Lopez', ' Rosa', 'rosa@x.com', 'Plumber', 'Mike Torres', 'Assessment Completed', '2026-11-20', '80'],
+        goodRow('Ana Kim', 'ana@x.com'),
+      ]),
+      AS_OF,
+    );
+    const rosa = row(analysis, 2);
+    expect(rosa.candidateName).toBe('Lopez, Rosa');
+    expect(rosa.email).toBe('rosa@x.com');
+    expect(rosa.jobTitle).toBe('Plumber');
+    expect(rosa.hiringManager).toBe('Mike Torres');
+    expect(rosa.status).toBe('Assessment Completed');
+    expect(rosa.statusDate).toBe('2026-11-20');
+    expect(rosa.assessmentScore).toBe('80');
+    expect(rosa.issues).toEqual([]);
+    expectStuckWording(rosa);
+    expect(analysis.managerReports.map((r) => r.manager)).toEqual(['Mike Torres']);
+    expect(rowNumbers(reportFor(analysis, 'Mike Torres').stuck)).toEqual([2]);
+    expect(warningCodes(analysis)).toEqual(['repaired_rows']);
+    expect(analysis.warnings[0]?.message).toMatch(/\b2\b/);
+    expect(analysis.totalRows).toBe(2);
+  });
+
+  it('up to 3 extra values can be merged: "Lopez, Rosa, Jr"', () => {
+    const analysis = analyse(
+      rawTable([
+        ['Lopez', ' Rosa', ' Jr', 'rosa@x.com', 'Plumber', 'Mike Torres', 'Interview Requested', '2026-11-20', '80'],
+        goodRow('Ana Kim', 'ana@x.com'),
+      ]),
+      AS_OF,
+    );
+    expect(row(analysis, 2).candidateName).toBe('Lopez, Rosa, Jr');
+    expect(row(analysis, 2).status).toBe('Interview Requested');
+    expect(row(analysis, 2).outcome).toBe('stuck');
+    expect(warningCodes(analysis)).toContain('repaired_rows');
+  });
+
+  it('blank values at the end of a row are ignored: no repair, no issue', () => {
+    const analysis = analyse(
+      rawTable([
+        ['Ana Kim', 'ana@x.com', 'Plumber', 'Mike Torres', 'Offer Sent', '2026-11-10', '80', '', '', ' '],
+        goodRow('Ben Ode', 'ben@x.com'),
+      ]),
+      AS_OF,
+    );
+    expect(row(analysis, 2).outcome).toBe('stuck');
+    expect(row(analysis, 2).issues).toEqual([]);
+    expect(row(analysis, 2).extraColumns).toEqual({});
+    expect(warningCodes(analysis)).toEqual([]);
+  });
+
+  it('blank values at the end do not prevent a merge earlier in the row', () => {
+    const analysis = analyse(
+      rawTable([
+        ['Lopez', ' Rosa', 'rosa@x.com', 'Plumber', 'Mike Torres', 'Assessment Completed', '2026-11-20', '80', '', ''],
+        goodRow('Ana Kim', 'ana@x.com'),
+      ]),
+      AS_OF,
+    );
+    expect(row(analysis, 2).candidateName).toBe('Lopez, Rosa');
+    expect(row(analysis, 2).outcome).toBe('stuck');
+    expect(warningCodes(analysis)).toEqual(['repaired_rows']);
+  });
+
+  it('two separate unquoted commas that no single merge fixes: misaligned_row, Please check, never stuck', () => {
+    // A comma in the name and another in the manager: no single merge lines up email, status and date.
+    const analysis = analyse(
+      rawTable([
+        ['Lopez', ' Rosa', 'rosa@x.com', 'Plumber', 'Torres', ' Mike', 'Assessment Completed', '2026-11-20', '80'],
+        goodRow('Ana Kim', 'ana@x.com'),
+      ]),
+      AS_OF,
+    );
+    const bad = row(analysis, 2);
+    expect(bad.outcome).toBe('needs_check');
+    expect(issueCodes(bad)).toContain('misaligned_row');
+    expect(bad.reason).toBeNull();
+    expect(bad.nextAction).toBeNull();
+    expect(rowNumbers(analysis.needsCheck)).toContain(2);
+    // Only the well-formed row's manager has a report; the shifted "Plumber" value creates none.
+    expect(analysis.managerReports.map((r) => r.manager)).toEqual(['Mike Torres']);
+    expect(rowNumbers(reportFor(analysis, 'Mike Torres').stuck)).toEqual([]);
+    expect(analysis.counts.stuck).toBe(0);
+  });
+
+  it('a comma in the manager name can be merged in several ways, so the row is misaligned', () => {
+    // "Torres, Mike": merging email+job, job+manager or manager parts all line up the status.
+    const analysis = analyse(
+      rawTable([['Ana Kim', 'ana@x.com', 'Plumber', 'Torres', ' Mike', 'Assessment Completed', '2026-11-20', '80']]),
+      AS_OF,
+    );
+    expect(row(analysis, 2).outcome).toBe('needs_check');
+    expect(issueCodes(row(analysis, 2))).toContain('misaligned_row');
+    expect(analysis.managerReports).toEqual([]);
+    expect(rowNumbers(analysis.needsCheck)).toEqual([2]);
+  });
+
+  it('a comma in the status value is misaligned: no merge gives a recognised status', () => {
+    const analysis = analyse(
+      rawTable([['Ana Kim', 'ana@x.com', 'Plumber', 'Mike Torres', 'Offer Sent', ' pending', '2026-11-01', '80']]),
+      AS_OF,
+    );
+    expect(row(analysis, 2).outcome).toBe('needs_check');
+    expect(issueCodes(row(analysis, 2))).toContain('misaligned_row');
+    expect(analysis.managerReports).toEqual([]);
+  });
+
+  it('more than 3 extra values is misaligned, even when the end of the row looks right', () => {
+    const analysis = analyse(
+      rawTable([['A', ' B', ' C', ' D', ' E', 'e@x.com', 'Plumber', 'Mike Torres', 'Assessment Completed', '2026-11-01', '80']]),
+      AS_OF,
+    );
+    expect(row(analysis, 2).outcome).toBe('needs_check');
+    expect(issueCodes(row(analysis, 2))).toContain('misaligned_row');
+    expect(analysis.managerReports).toEqual([]);
+    expect(warningCodes(analysis)).not.toContain('repaired_rows');
+  });
+
+  it('misaligned rows are not duplicates of each other and are not grouped with other rows', () => {
+    const misaligned = ['Ana Kim', 'ana@x.com', 'Plumber', 'Torres', ' Mike', 'Assessment Completed', '2026-11-01', '80'];
+    const analysis = analyse(
+      rawTable([
+        misaligned, // 2
+        [...misaligned], // 3: identical
+        ['Ana Kim', 'ana@x.com', 'Plumber', 'Mike Torres', 'Offer Sent', '2026-11-20', '80'], // 4: same name, email and job, later date
+      ]),
+      AS_OF,
+    );
+    for (const n of [2, 3]) {
+      expect(row(analysis, n).outcome, `row ${n}`).toBe('needs_check');
+      expect(issueCodes(row(analysis, n)), `row ${n}`).toContain('misaligned_row');
+      expect(row(analysis, n).duplicateOfRow, `row ${n}`).toBeNull();
+      expect(row(analysis, n).supersededByRow, `row ${n}`).toBeNull();
+    }
+    expect(analysis.counts.duplicate).toBe(0);
+    expect(analysis.counts.superseded).toBe(0);
+    expect(row(analysis, 4).outcome).toBe('stuck');
+    expect(row(analysis, 4).issues).toEqual([]);
+    expect(row(analysis, 4).conflictsWithRows).toEqual([]);
+    expect(rowNumbers(analysis.needsCheck)).toEqual([2, 3]);
+    expect(sumCounts(analysis)).toBe(3);
+  });
+
+  it('every misaligned_row issue has a plain-English message', () => {
+    const analysis = analyse(
+      rawTable([['Ana Kim', 'ana@x.com', 'Plumber', 'Torres', ' Mike', 'Assessment Completed', '2026-11-01', '80']]),
+      AS_OF,
+    );
+    const issue = row(analysis, 2).issues.find((i) => i.code === 'misaligned_row');
+    expect(issue?.message.trim().length ?? 0).toBeGreaterThan(0);
+  });
+});
+
+describe('lines that are not candidate data', () => {
+  it('a repeated header in the middle of the file is ignored and listed in ignoredRows', () => {
+    const analysis = analyse(
+      rawTable([
+        goodRow('Ana Kim', 'ana@x.com', 'Dana Wu', 'Offer Sent', '2026-11-10'), // 2
+        [...STANDARD_HEADERS], // 3
+        goodRow('Ben Ode', 'ben@x.com', 'Dana Wu', 'Assessment Completed', '2026-11-28'), // 4
+      ]),
+      AS_OF,
+    );
+    expect(analysis.totalRows).toBe(2);
+    expect(rowNumbers(analysis.applications)).toEqual([2, 4]);
+    expect(analysis.ignoredRows).toEqual([3]);
+    expect(sumCounts(analysis)).toBe(2);
+    expect(analysis.needsCheck).toEqual([]);
+    expect(analysis.managerReports.map((r) => r.manager)).toEqual(['Dana Wu']);
+    expect(rowNumbers(reportFor(analysis, 'Dana Wu').stuck)).toEqual([2, 4]);
+    expect(analysis.warnings).toEqual([]);
+  });
+
+  it('a totals line at the end is ignored', () => {
+    const analysis = analyse(
+      rawTable([
+        goodRow('Ana Kim', 'ana@x.com', 'Dana Wu', 'Offer Sent', '2026-11-10'),
+        ['Total: 1 candidate', '', '', '', '', '', ''],
+      ]),
+      AS_OF,
+    );
+    expect(analysis.totalRows).toBe(1);
+    expect(rowNumbers(analysis.applications)).toEqual([2]);
+    expect(analysis.ignoredRows).toEqual([3]);
+    expect(analysis.counts.needs_check).toBe(0);
+    expect(analysis.needsCheck).toEqual([]);
+  });
+
+  it('title or note lines with a single value in any column are ignored and create no manager', () => {
+    const analysis = analyse(
+      rawTable([
+        ['', '', '', 'Prepared by Dana Wu', '', '', ''], // 2
+        goodRow('Ana Kim', 'ana@x.com', 'Mike Torres', 'Offer Sent', '2026-11-10'), // 3
+        ['', '', 'Confidential', '', '', '', ''], // 4
+        ['', '', '', '', '', '', '47'], // 5
+        ['Total: 1 candidate', '', '', '', '', '', ''], // 6
+        ['Total: 1 candidate', '', '', '', '', '', ''], // 7: not a duplicate, just ignored
+      ]),
+      AS_OF,
+    );
+    expect(rowNumbers(analysis.applications)).toEqual([3]);
+    expect([...analysis.ignoredRows].sort((x, y) => x - y)).toEqual([2, 4, 5, 6, 7]);
+    expect(analysis.managerReports.map((r) => r.manager)).toEqual(['Mike Torres']);
+    expect(analysis.counts.duplicate).toBe(0);
+    expect(sumCounts(analysis)).toBe(1);
+  });
+
+  it('boundaries: a row with an email, a status or a status date only, or a name and a job title, is a candidate row', () => {
+    const analysis = analyse(
+      rawTable([
+        ['', 'only@x.com', '', '', '', '', ''], // 2: email only
+        ['', '', '', '', 'Assessment Completed', '', ''], // 3: status only
+        ['', '', '', '', '', '2026-11-10', ''], // 4: status date only
+        ['Ana Kim', '', 'Plumber', '', '', '', ''], // 5: two values
+      ]),
+      AS_OF,
+    );
+    expect(analysis.ignoredRows).toEqual([]);
+    expect(analysis.totalRows).toBe(4);
+    expect(rowNumbers(analysis.applications)).toEqual([2, 3, 4, 5]);
+    expect(row(analysis, 2).outcome).toBe('needs_check');
+    expect(issueCodes(row(analysis, 2))).toContain('missing_status');
+    // A status is enough to be judged: Assessment Completed is stuck at any age.
+    expect(row(analysis, 3).outcome).toBe('stuck');
+    expect(row(analysis, 3).daysInStatus).toBeNull();
+    expect(issueCodes(row(analysis, 3))).toContain('missing_status_date');
+    expect(row(analysis, 4).outcome).toBe('needs_check');
+    expect(row(analysis, 5).outcome).toBe('needs_check');
+    expect(issueCodes(row(analysis, 5))).toContain('missing_status');
+    expect(rowNumbers(analysis.needsCheck)).toEqual([2, 3, 4, 5]);
+  });
+
+  it("the reader's ignoredRows are passed on in Analysis.ignoredRows", () => {
+    const table = rawTable([goodRow('Ana Kim', 'ana@x.com')]);
+    const analysis = analyse({ ...table, rows: [{ rowNumber: 3, cells: goodRow('Ana Kim', 'ana@x.com') }], ignoredRows: [1] }, AS_OF);
+    expect(analysis.ignoredRows).toEqual([1]);
+    expect(analysis.totalRows).toBe(1);
+  });
+
+  it('ignoredRows is empty for a file of candidate rows only', () => {
+    const analysis = analyse(makeTable([person(), person({ status: 'Hired' })]), AS_OF);
+    expect(analysis.ignoredRows).toEqual([]);
+  });
+
+  it('a header-only file has no ignored rows and the no_rows warning', () => {
+    const analysis = analyse(makeTable([]), AS_OF);
+    expect(analysis.ignoredRows).toEqual([]);
+    expect(warningCodes(analysis)).toEqual(['no_rows']);
+  });
+});
+
 
 describe('hiring manager reports', () => {
   it('groups managers ignoring capitalisation and spaces, showing the first spelling', () => {

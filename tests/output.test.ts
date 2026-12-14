@@ -5,6 +5,7 @@ import {
   buildOutputFiles,
   buildZip,
   formatDays,
+  readExport,
   readWorkbook,
   renderEmailDraft,
   renderEmailText,
@@ -22,6 +23,7 @@ import {
   person,
   readBytes,
   reportFor,
+  rowNumbers,
   splitEml,
 } from './helpers';
 
@@ -463,5 +465,52 @@ describe('buildZip and zipFileName', () => {
   it('names the archive after the date counted to', () => {
     expect(zipFileName('2026-11-30')).toBe('stuck-candidates-2026-11-30.zip');
     expect(zipFileName('2027-01-04')).toBe('stuck-candidates-2027-01-04.zip');
+  });
+});
+
+describe('lines that are not candidate data are not mentioned in any output', () => {
+  const csv = [
+    'Discovered applicant export - generated 30 Nov 2026',
+    'Candidate Name,Email,Job Title,Hiring Manager,Status,Status Date,Assessment Score',
+    'Ana Kim,ana@x.com,Plumber,Dana Wu,Offer Sent,2026-11-10,80',
+    'Candidate Name,Email,Job Title,Hiring Manager,Status,Status Date,Assessment Score',
+    'Cy Diaz,cy@x.com,Plumber,Torres, Mike,Interview Requested,2026-11-20,70',
+    'Ben Ode,ben@x.com,Plumber,Mike Torres,New candidate,2026-11-28,75',
+    'Total: 3 candidates,,,,,,',
+  ].join('\n') + '\n';
+  const load = () => analyse(readExport('pasted.csv', new TextEncoder().encode(csv)), AS_OF);
+
+  it('no file mentions the title or the totals line', () => {
+    const a = load();
+    expect([...a.ignoredRows].sort((x, y) => x - y)).toEqual([1, 4, 7]);
+    for (const f of buildOutputFiles(a)) {
+      expect(f.content, f.name).not.toContain('Discovered applicant export');
+      expect(f.content, f.name).not.toContain('generated 30 Nov 2026');
+      expect(f.content, f.name).not.toContain('Total: 3 candidates');
+    }
+    for (const report of a.managerReports) {
+      const text = renderEmailText(report, a);
+      expect(text).not.toContain('Discovered applicant export');
+      expect(text).not.toContain('Total: 3 candidates');
+    }
+  });
+
+  it('the row count is the three candidate rows', () => {
+    const a = load();
+    expect(a.totalRows).toBe(3);
+    const text = visibleText(renderOfficeManagerReportHtml(a));
+    expect(text).toMatch(/\b3\b/);
+  });
+
+  it('the office manager report lists the misaligned row with its problem; no manager file is made for it', () => {
+    const a = load();
+    const html = renderOfficeManagerReportHtml(a);
+    expect(rowNumbers(a.needsCheck)).toEqual([5]);
+    const issue = a.needsCheck.find((x) => x.rowNumber === 5)?.issues.find((i) => i.code === 'misaligned_row');
+    expect(issue).toBeDefined();
+    expect(htmlContainsText(html, issue?.message ?? '<missing>')).toBe(true);
+    expect(buildOutputFiles(a).map((f) => f.name).sort()).toEqual(
+      ['Dana Wu.eml', 'Dana Wu.html', 'Mike Torres.eml', 'Mike Torres.html', 'Office manager.html'].sort(),
+    );
   });
 });

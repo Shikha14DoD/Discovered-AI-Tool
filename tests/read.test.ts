@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
-import { ExportError, readCsv, readExport, readWorkbook } from '../src/core';
+import { ExportError, analyse, readCsv, readExport, readWorkbook } from '../src/core';
 import type { RawTable } from '../src/core';
 import {
   MESSY_CSV_PATH,
@@ -430,6 +430,130 @@ describe('readWorkbook', () => {
   it('throws ExportError for a workbook with no header row', () => {
     const empty = XLSX.utils.aoa_to_sheet([]);
     expect(() => readWorkbook(workbookBytes({ Sheet1: empty }))).toThrow(ExportError);
+  });
+});
+
+/** Ignored line numbers, treating an absent list as empty. */
+const ignored = (table: RawTable): number[] => [...(table.ignoredRows ?? [])].sort((x, y) => x - y);
+
+const HEADER_LINE = 'Candidate Name,Email,Job Title,Hiring Manager,Status,Status Date,Assessment Score';
+const ANA_LINE = 'Ana Kim,ana@x.com,Plumber,Dana Wu,Offer Sent,2026-11-10,80';
+
+describe('readCsv: lines above the header', () => {
+  it('a title line above the header is left out and listed in ignoredRows; row numbers stay as in the file', () => {
+    const table = readCsv(`Discovered applicant export - generated 30 Nov 2026\n${HEADER_LINE}\n${ANA_LINE}\n`);
+    expect(table.headers).toEqual(STANDARD_HEADERS);
+    expect(table.rows).toEqual([
+      { rowNumber: 3, cells: ['Ana Kim', 'ana@x.com', 'Plumber', 'Dana Wu', 'Offer Sent', '2026-11-10', '80'] },
+    ]);
+    expect(ignored(table)).toEqual([1]);
+  });
+
+  it('several title and note lines, with a blank line, are all left out', () => {
+    const table = readCsv(`Discovered applicant export\nNote: confidential,,\n\n${HEADER_LINE}\n${ANA_LINE}\n`);
+    expect(table.headers).toEqual(STANDARD_HEADERS);
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([5]);
+    const lines = ignored(table);
+    expect(lines).toContain(1);
+    expect(lines).toContain(2);
+    expect(lines.every((n) => n < 4)).toBe(true);
+  });
+
+  it('a title that only mentions the word Status is not the header: a cell must be the Status heading', () => {
+    const table = readCsv(`"Status report, November 2026"\n${HEADER_LINE}\n${ANA_LINE}\n`);
+    expect(table.headers).toEqual(STANDARD_HEADERS);
+    expect(ignored(table)).toEqual([1]);
+  });
+
+  it('finds the Status heading ignoring capitalisation and spacing', () => {
+    const table = readCsv('Weekly export\nName,  STATUS ,Status Date\nAna,Offer Sent,2026-11-10\n');
+    expect(table.headers.map((h) => h.trim().toUpperCase())).toEqual(['NAME', 'STATUS', 'STATUS DATE']);
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([3]);
+    expect(ignored(table)).toEqual([1]);
+  });
+
+  it('nothing is ignored when the header is the first line', () => {
+    expect(ignored(readCsv(`${HEADER_LINE}\n${ANA_LINE}\n`))).toEqual([]);
+    expect(ignored(readCsv(readText(SAMPLE_CSV_PATH)))).toEqual([]);
+  });
+
+  it('without any Status heading the first line is the header, and analyse raises ExportError', () => {
+    const table = readCsv('Candidate Name,Email\nAna,ana@x.com\n');
+    expect(table.headers).toEqual(['Candidate Name', 'Email']);
+    expect(() => analyse(table, '2026-11-30')).toThrow(ExportError);
+    const titled = readCsv('Discovered applicant export\nCandidate Name,Email\nAna,ana@x.com\n');
+    expect(() => analyse(titled, '2026-11-30')).toThrow(ExportError);
+  });
+});
+
+describe('readWorkbook: lines above the header', () => {
+  it('a title row above the header is left out and listed in ignoredRows', () => {
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['Discovered applicant export - generated 30 Nov 2026'],
+      STANDARD_HEADERS,
+      ['Ana Kim', 'ana@x.com', 'Plumber', 'Dana Wu', 'Offer Sent', '2026-11-10', 80],
+    ]);
+    const table = readWorkbook(workbookBytes({ Sheet1: sheet }));
+    expect(table.headers).toEqual(STANDARD_HEADERS);
+    expect(table.rows.map((r) => r.rowNumber)).toEqual([3]);
+    expect(cell(table, 3, 'Candidate Name')).toBe('Ana Kim');
+    expect(cell(table, 3, 'Assessment Score')).toBe('80');
+    expect(ignored(table)).toEqual([1]);
+  });
+
+  it('the sample workbook has no ignored rows', () => {
+    expect(ignored(readWorkbook(readBytes(SAMPLE_XLSX_PATH)))).toEqual([]);
+  });
+
+  it('a workbook without any Status heading is rejected by analyse with ExportError', () => {
+    const sheet = XLSX.utils.aoa_to_sheet([['Report'], ['Candidate Name', 'Email'], ['Ana', 'ana@x.com']]);
+    const table = readWorkbook(workbookBytes({ Sheet1: sheet }));
+    expect(() => analyse(table, '2026-11-30')).toThrow(ExportError);
+  });
+});
+
+describe('readWorkbook: plain numbers in the Status Date column', () => {
+  const book = (statusDate: number, score: number = 85) => {
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['Candidate Name', 'Status', 'Status Date', 'Assessment Score'],
+      ['Ana Kim', 'Offer Sent', 0, 0],
+    ]);
+    // Plain numbers, with no date format.
+    sheet['C2'] = { t: 'n', v: statusDate };
+    sheet['D2'] = { t: 'n', v: score };
+    return readWorkbook(workbookBytes({ Sheet1: sheet }));
+  };
+
+  it('46336 with no date format is read as 2026-11-10', () => {
+    expect(cell(book(46336), 2, 'Status Date')).toBe('2026-11-10');
+  });
+
+  it('a time of day in the number is ignored', () => {
+    expect(cell(book(46336.75), 2, 'Status Date')).toBe('2026-11-10');
+    expect(cell(book(46336.01), 2, 'Status Date')).toBe('2026-11-10');
+  });
+
+  it('numbers outside 20000 to 80000 are left unchanged', () => {
+    expect(cell(book(12345), 2, 'Status Date')).toBe('12345');
+    expect(cell(book(19999), 2, 'Status Date')).toBe('19999');
+    expect(cell(book(80001), 2, 'Status Date')).toBe('80001');
+    expect(cell(book(5), 2, 'Status Date')).toBe('5');
+  });
+
+  it('a number in another column, such as the score, is unchanged', () => {
+    const table = book(46336, 46336);
+    expect(cell(table, 2, 'Assessment Score')).toBe('46336');
+    expect(cell(book(46336, 85), 2, 'Assessment Score')).toBe('85');
+  });
+
+  it('analysed: 46336 counts 20 days; 12345 goes to Please check as an unreadable date', () => {
+    const good = analyse(book(46336), '2026-11-30');
+    expect(good.applications[0]?.statusDate).toBe('2026-11-10');
+    expect(good.applications[0]?.daysInStatus).toBe(20);
+    const bad = analyse(book(12345), '2026-11-30');
+    expect(bad.applications[0]?.statusDate).toBeNull();
+    expect(bad.applications[0]?.outcome).toBe('needs_check');
+    expect(bad.applications[0]?.issues.map((i) => i.code)).toContain('invalid_status_date');
   });
 });
 
